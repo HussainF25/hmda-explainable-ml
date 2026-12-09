@@ -1,0 +1,9 @@
+step,rows_remaining
+raw rows,99895
+"action_taken in {1 originated, 3 denied}",99895
+drop partially-exempt reporters (Exempt / 1111 codes),99311
+"drop rows missing core fields (LTV, DTI, value, term, age, ...)",88102
+keep 1-4 unit dwellings with a valid loan purpose,88098
+"drop implausible values (e.g. income <= 0, LTV > 150%)",86721
+drop exact duplicate rows,86593
+stratified random sample (seed 42),50000

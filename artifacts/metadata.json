@@ -1,0 +1,77 @@
+{
+  "final_model": "xgboost",
+  "features": [
+    "loan_amount",
+    "income",
+    "property_value",
+    "loan_to_value_ratio",
+    "debt_to_income_ratio",
+    "loan_term",
+    "applicant_age",
+    "tract_to_msa_income_percentage",
+    "ffiec_msa_md_median_family_income",
+    "tract_median_age_of_housing_units",
+    "loan_type",
+    "loan_purpose",
+    "lien_status",
+    "occupancy_type",
+    "construction_method",
+    "open_end_line_of_credit",
+    "business_or_commercial_purpose",
+    "interest_only_payment",
+    "balloon_payment",
+    "submission_of_application",
+    "conforming_loan_limit",
+    "total_units",
+    "has_coapplicant"
+  ],
+  "numeric_features": [
+    "loan_amount",
+    "income",
+    "property_value",
+    "loan_to_value_ratio",
+    "debt_to_income_ratio",
+    "loan_term",
+    "applicant_age",
+    "tract_to_msa_income_percentage",
+    "ffiec_msa_md_median_family_income",
+    "tract_median_age_of_housing_units"
+  ],
+  "categorical_features": [
+    "loan_type",
+    "loan_purpose",
+    "lien_status",
+    "occupancy_type",
+    "construction_method",
+    "open_end_line_of_credit",
+    "business_or_commercial_purpose",
+    "interest_only_payment",
+    "balloon_payment",
+    "submission_of_application",
+    "conforming_loan_limit",
+    "total_units",
+    "has_coapplicant"
+  ],
+  "target": "P(denied)",
+  "class_names": [
+    "Approved",
+    "Denied"
+  ],
+  "decision_threshold_f1_oof": 0.360128790140152,
+  "n_train": 40000,
+  "n_test": 10000,
+  "denial_rate_train": 0.18475,
+  "test_auc_gain_vs_logreg": {
+    "mean": 0.07028014742555204,
+    "ci95": [
+      0.06166491277870428,
+      0.0784819697075157
+    ]
+  },
+  "versions": {
+    "python": "3.13.18",
+    "sklearn": "1.9.1",
+    "xgboost": "3.4.1",
+    "lightgbm": "4.7.0"
+  }
+}

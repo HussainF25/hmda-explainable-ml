@@ -1,0 +1,13 @@
+column,check,approved,denied
+interest_rate,share missing / NA,0.0062569575064296955,1.0
+rate_spread,share missing / NA,0.0932273873043901,1.0
+total_loan_costs,share missing / NA,0.3242229984773457,1.0
+origination_charges,share missing / NA,0.31823474466751117,1.0
+lender_credits,share missing / NA,0.7968216191317032,1.0
+hoepa_status,share with code 3,0.08643302240477013,1.0
+initially_payable_to_institution,share with code 3,0.0,0.07694784288473921
+preapproval,share with code 1,0.03046588102823948,0.0
+loan_to_value_ratio,"share missing (kept, complete cases)",0.04686960193466662,0.11742250022996964
+property_value,"share missing (kept, complete cases)",0.018514964236817526,0.06655321497562322
+debt_to_income_ratio,"share missing (kept, complete cases)",0.05209013089708649,0.09939288013982155
+loan_term,"share missing (kept, complete cases)",0.014241295919542436,0.04185447520927238
