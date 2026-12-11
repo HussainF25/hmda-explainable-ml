@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-import cloudpickle
 import joblib
 import numpy as np
 import pandas as pd
@@ -64,25 +63,37 @@ def build_explainer_artifacts(model, X_train: pd.DataFrame, out_dir=C.ARTIFACTS,
     bg = X_train.iloc[rng.choice(len(X_train), N_BACKGROUND, replace=False)][C.FEATURES]
     lime_rows = X_train.iloc[rng.choice(len(X_train), N_LIME_TRAIN, replace=False)]
 
-    masker = shap.maskers.Independent(bg, max_samples=N_BACKGROUND)
-    shap_explainer = shap.TreeExplainer(model, data=masker, feature_perturbation="interventional",
-                                        model_output="probability")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # The explainers are saved as their defining data + settings, not as pickles: a pickled
+    # LIME explainer stores Python lambdas by value and breaks across Python versions
+    # (observed: built on 3.13, failed on 3.14). Rebuilding from these files is
+    # deterministic and involves no model training.
+    bg.to_csv(out_dir / "shap_background.csv", index=False)
+    lime_rows[C.FEATURES].to_csv(out_dir / "lime_training_sample.csv", index=False)
+    (out_dir / "category_levels.json").write_text(json.dumps(levels))
+    (out_dir / "explainer_config.json").write_text(json.dumps({
+        "shap": {"explainer": "TreeExplainer", "feature_perturbation": "interventional",
+                 "model_output": "probability", "n_background": N_BACKGROUND},
+        "lime": {"discretize_continuous": True, "discretizer": "quartile", "random_state": seed,
+                 "n_training_rows": N_LIME_TRAIN, "num_samples": LIME_SAMPLES},
+    }, indent=2))
+
+
+def make_shap_explainer(model, background: pd.DataFrame):
+    masker = shap.maskers.Independent(background[C.FEATURES], max_samples=len(background))
+    return shap.TreeExplainer(model, data=masker, feature_perturbation="interventional",
+                              model_output="probability")
+
+
+def make_lime_explainer(lime_rows: pd.DataFrame, levels: dict, seed=C.RANDOM_STATE):
     cat_idx = [C.FEATURES.index(c) for c in C.CATEGORICAL_FEATURES]
     cat_names = {C.FEATURES.index(c): [C.CATEGORY_LABELS[c].get(v, str(v)) for v in levels[c]]
                  for c in C.CATEGORICAL_FEATURES}
-    lime_explainer = LimeTabularExplainer(
+    return LimeTabularExplainer(
         training_data=to_lime_space(lime_rows, levels), mode="classification",
         feature_names=C.FEATURES, class_names=C.CLASS_NAMES,
         categorical_features=cat_idx, categorical_names=cat_names,
         discretize_continuous=True, discretizer="quartile", random_state=seed)
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "shap_explainer.pkl", "wb") as f:
-        cloudpickle.dump(shap_explainer, f)
-    with open(out_dir / "lime_explainer.pkl", "wb") as f:
-        cloudpickle.dump(lime_explainer, f)
-    (out_dir / "category_levels.json").write_text(json.dumps(levels))
-    bg.to_csv(out_dir / "shap_background.csv", index=False)
 
 
 # --------------------------------------------------------------------------- explanation result
@@ -130,11 +141,9 @@ class ExplanationEngine:
 
     def __init__(self, artifact_dir=C.ARTIFACTS):
         self.model = joblib.load(artifact_dir / "model.joblib")
-        with open(artifact_dir / "shap_explainer.pkl", "rb") as f:
-            self.shap = cloudpickle.load(f)
-        with open(artifact_dir / "lime_explainer.pkl", "rb") as f:
-            self.lime = cloudpickle.load(f)
-        self.levels = {k: v for k, v in json.loads((artifact_dir / "category_levels.json").read_text()).items()}
+        self.levels = json.loads((artifact_dir / "category_levels.json").read_text())
+        self.shap = make_shap_explainer(self.model, pd.read_csv(artifact_dir / "shap_background.csv"))
+        self.lime = make_lime_explainer(pd.read_csv(artifact_dir / "lime_training_sample.csv"), self.levels)
         self.meta = json.loads((artifact_dir / "metadata.json").read_text())
 
     # ---- black-box output being explained: P(denied)

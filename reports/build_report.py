@@ -379,10 +379,11 @@ todo("insert 2–3 screenshots of the deployed app (form, Explanations tab, Diag
 h("4.2 Deployment architecture and MLOps practices", 2)
 bullets([
     "Training and serving are separated. Offline scripts (src/train.py, src/build_explainers.py) write "
-    "versioned artifacts to artifacts/: model.joblib, shap_explainer.pkl, lime_explainer.pkl, "
-    "category_levels.json, metadata.json (features, threshold, library versions, metrics) and example inputs. "
-    "The app only loads these, cached once per server process with st.cache_resource. No training code runs "
-    "when a user asks for a prediction.",
+    "versioned artifacts to artifacts/: model.joblib, the SHAP background sample, the LIME training sample, "
+    "explainer_config.json, category_levels.json, metadata.json (features, threshold, library versions, "
+    "metrics) and example inputs. At start-up the app loads the model and rebuilds both explainers "
+    "deterministically from these files (no fitting), caching them once per server process with "
+    "st.cache_resource. No training code runs when a user asks for a prediction.",
     "A single source of truth: src/config.py defines features, labels and validation ranges, and "
     "src/explain.py is the one explanation engine. The app and the offline evaluation therefore cannot drift "
     "apart.",
@@ -397,10 +398,16 @@ bullets([
 ])
 h("4.3 Deployment challenges and resolutions", 2)
 bullets([
-    "Pickling the LIME explainer: LimeTabularExplainer holds a locally defined kernel function that the "
-    "standard pickle module cannot serialise. Resolved by saving both explainers with cloudpickle.",
-    "Version coupling: pickled SHAP/XGBoost objects only load reliably with the same library versions. Resolved "
-    "by pinning exact versions and recording them in metadata.json.",
+    "Python-version breakage of pickled explainers: we first saved the LIME explainer with cloudpickle "
+    "(standard pickle cannot serialise its local kernel function). The app was built on Python 3.13 but "
+    "deployed on Streamlit Cloud with Python 3.14, where the unpickled explainer crashed ('numpy.float64 object "
+    "is not callable' inside LIME's discretiser, because lambdas pickled by value do not survive a Python "
+    "upgrade). Resolved by saving each explainer's defining data and settings (background/training samples, "
+    "category levels, explainer_config.json) instead of pickles and rebuilding the explainers at start-up. "
+    "This is deterministic: re-running the 50-case evaluation gave identical numbers, and the app was tested "
+    "on both 3.13 and 3.14.",
+    "Version coupling for the model: library versions are pinned exactly in requirements.txt and recorded in "
+    "metadata.json.",
     "LIME and HMDA category codes: LIME expects categoricals as 0..k−1 indices, but HMDA uses codes such as "
     "31/32 for refinance types. Resolved with an explicit encode/decode layer (to_lime_space / "
     "from_lime_space) so LIME perturbs valid categories and the model always receives real codes.",

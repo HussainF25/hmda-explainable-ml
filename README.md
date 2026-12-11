@@ -30,7 +30,7 @@ src/explain.py               Shared SHAP + LIME engine (used by the app AND the 
 src/build_explainers.py      Builds and saves the SHAP/LIME explainer artifacts
 src/evaluate_explanations.py 50-case evaluation, representative cases, LIME seed stability
 src/lime_ablation.py         Sensitivity of LIME to its discretisation setting
-artifacts/                   model.joblib, shap_explainer.pkl, lime_explainer.pkl, metadata.json, ...
+artifacts/                   model.joblib, SHAP background, LIME training sample, explainer_config.json, metadata.json
 data/processed/              The 50k modelling sample and the exact train/test split
 experiments/                 mlflow.db (all runs), CV results per model, test metrics, explanation results
 reports/figures/             All figures used in the report
@@ -40,7 +40,7 @@ scripts/                     download_data.sh, run_pipeline.sh
 ## Run the app locally
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Python 3.13
+python -m venv .venv && source .venv/bin/activate   # Python 3.13 or 3.14 (both tested)
 pip install -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
@@ -87,7 +87,7 @@ The same results are exported as CSV files: `experiments/cv_results_*.csv`, `mod
 
 1. Push this repository to GitHub.
 2. Go to share.streamlit.io, choose **Create app**, then pick the repo, branch `main`, and main file `app/streamlit_app.py`.
-3. Under Advanced settings choose **Python 3.13**, which the artifacts were built with, then click Deploy.
+3. Under Advanced settings choose Python 3.13 or 3.14 (both tested), then click Deploy.
 
 ## Team and AI use
 

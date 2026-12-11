@@ -1,0 +1,15 @@
+{
+  "shap": {
+    "explainer": "TreeExplainer",
+    "feature_perturbation": "interventional",
+    "model_output": "probability",
+    "n_background": 200
+  },
+  "lime": {
+    "discretize_continuous": true,
+    "discretizer": "quartile",
+    "random_state": 42,
+    "n_training_rows": 5000,
+    "num_samples": 5000
+  }
+}
