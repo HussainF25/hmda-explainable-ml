@@ -13,6 +13,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import re
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -21,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src import config as C  # noqa: E402
 from src.explain import ExplanationEngine  # noqa: E402
 
-st.set_page_config(page_title="Explainable mortgage decision model", page_icon="🏠", layout="wide")
+st.set_page_config(page_title="Manzoor Hai?", page_icon="🏠", layout="wide")
 BLUE, ORANGE = "#2b6cb0", "#dd6b20"
 
 
@@ -47,9 +48,10 @@ engine = load_engine()
 meta = engine.meta
 examples = load_examples()
 THRESH = float(meta["decision_threshold_f1_oof"])
+LIME_SEED, LIME_SAMPLES = C.RANDOM_STATE, 5000  # fixed so the same application always gets the same explanation
 
 DEFAULTS = {
-    "loan_amount": 300_000.0, "income": 120.0, "property_value": 450_000.0, "loan_to_value_ratio": 66.7,
+    "loan_amount": 305_000.0, "income": 120.0, "property_value": 455_000.0, "loan_to_value_ratio": 67.0,
     "debt_to_income_ratio": 38.0, "loan_term": 360.0, "applicant_age": 40.0,
     "tract_to_msa_income_percentage": 100.0, "ffiec_msa_md_median_family_income": 116_900.0,
     "tract_median_age_of_housing_units": 40.0,
@@ -58,112 +60,131 @@ DEFAULTS = {
     "balloon_payment": 2, "submission_of_application": 1, "conforming_loan_limit": 1, "total_units": 1,
     "has_coapplicant": 0,
 }
-DTI_CHOICES = [15.0, 25.0, 33.0] + [float(v) for v in range(36, 50)] + [55.0, 65.0]
-DTI_LABEL = {15.0: "< 20%", 25.0: "20% – <30%", 33.0: "30% – <36%", 55.0: "50% – 60%", 65.0: "> 60%"}
-AGE_CHOICES = {22.0: "Under 25", 30.0: "25–34", 40.0: "35–44", 50.0: "45–54", 60.0: "55–64",
-               70.0: "65–74", 78.0: "75+"}
-METRO_INCOMES = sorted({float(v) for v in examples["ffiec_msa_md_median_family_income"]} | {116_900.0})
 
-if "inputs" not in st.session_state:
-    st.session_state.inputs = DEFAULTS.copy()
-
-
-def clear_widget_state():
-    """Forget widget values so the form re-initialises from st.session_state.inputs."""
-    for k in [k for k in st.session_state.keys() if str(k).startswith("in_")]:
-        del st.session_state[k]
-
-# ---------------------------------------------------------------- sidebar
-with st.sidebar:
-    st.header("About this model")
-    st.write(
-        f"A **{meta['final_model'].replace('_', ' ').title()}** model trained on {meta['n_train']:,} Oregon "
-        "mortgage applications reported under the Home Mortgage Disclosure Act (2024). "
-        "It estimates the probability that an application is **denied**.")
-    st.write("Both explanations below explain the same number: the model's predicted "
-             "**probability of denial** (probability scale, 0–1).")
-    st.caption("Race, ethnicity, sex and neighbourhood minority share are deliberately not model inputs. "
-               "Educational project, not financial advice.")
-    st.divider()
-    st.subheader("Explanation settings")
-    lime_seed = st.number_input("LIME random seed", 0, 10_000, C.RANDOM_STATE, step=1)
-    lime_samples = st.select_slider("LIME perturbation samples", [1000, 2000, 5000, 10000], value=5000)
-    st.divider()
-    if st.button("🎲 Load a random held-out applicant"):
-        clear_widget_state()
-        r = examples.sample(1).iloc[0]
-        st.session_state.inputs = {f: (int(r[f]) if f in C.CATEGORICAL_FEATURES else float(r[f]))
-                                   for f in C.FEATURES}
-        st.session_state.example_truth = "Denied" if int(r[C.TARGET]) == 1 else "Approved"
-        st.session_state.loaded_example = dict(st.session_state.inputs)
-        st.session_state.run = True
-    if st.button("↺ Reset to defaults"):
-        clear_widget_state()
-        st.session_state.inputs = DEFAULTS.copy()
-        st.session_state.pop("example_truth", None)
-        st.session_state.pop("loaded_example", None)
-
-st.title("🏠 Why would this mortgage application be denied?")
-st.write("Enter one application. The app predicts the chance of denial and explains the prediction "
-         "with **SHAP** and **LIME**, then checks whether the two explanations agree.")
-
-inp = st.session_state.inputs
+# ---------------------------------------------------------------- dropdown ranges
+# HMDA publishes money amounts as $10k midpoints, so these steps match the training data.
+MONEY = [float(v) for v in range(5_000, 1_000_000, 10_000)]
+OPTIONS = {
+    "loan_amount": MONEY + [float(v) for v in range(1_005_000, 3_000_000, 100_000)],
+    "property_value": MONEY[1:] + [float(v) for v in range(1_005_000, 5_000_000, 100_000)],
+    "income": [float(v) for v in [*range(5, 10), *range(10, 100, 5), *range(100, 200, 10),
+                                  *range(200, 500, 25), 500, 600, 800, 1000, 1500, 2000]],
+    "debt_to_income_ratio": [15.0, 25.0, 33.0] + [float(v) for v in range(36, 50)] + [55.0, 65.0],
+    "applicant_age": [22.0, 30.0, 40.0, 50.0, 60.0, 70.0, 78.0],
+    "loan_term": [60.0, 120.0, 180.0, 240.0, 300.0, 360.0, 480.0],
+    "tract_to_msa_income_percentage": [50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 135.0,
+                                       150.0, 175.0, 200.0],
+    "ffiec_msa_md_median_family_income": sorted(
+        {float(v) for v in examples["ffiec_msa_md_median_family_income"]} | {116_900.0}),
+    "tract_median_age_of_housing_units": [float(v) for v in range(5, 75, 5)],
+}
+BANDS = {
+    "debt_to_income_ratio": {15.0: "Below 20%", 25.0: "20% to 30%", 33.0: "30% to 36%",
+                             55.0: "50% to 60%", 65.0: "Above 60%"},
+    "applicant_age": {22.0: "Under 25", 30.0: "25 to 34", 40.0: "35 to 44", 50.0: "45 to 54",
+                      60.0: "55 to 64", 70.0: "65 to 74", 78.0: "75 or older"},
+}
 
 
-def cat_select(col, feature, container):
-    labels = C.CATEGORY_LABELS[feature]
-    codes = [c for c in engine.levels[feature]]
-    return container.selectbox(C.FEATURE_LABELS[feature], codes, index=codes.index(inp[feature]),
-                               format_func=lambda v: labels.get(v, str(v)), key=f"in_{feature}")
+def show_value(f, x):
+    if f in C.CATEGORY_LABELS:
+        return str(C.CATEGORY_LABELS[f].get(int(x), x))
+    if f in BANDS and x in BANDS[f]:
+        return BANDS[f][x]
+    if f in ("loan_amount", "property_value", "ffiec_msa_md_median_family_income"):
+        return f"${x:,.0f}"
+    if f == "income":
+        return f"${x:,.0f}k a year"
+    if f == "loan_term":
+        return f"{x / 12:.0f} years" if x % 12 == 0 else f"{x:.0f} months"
+    if f in ("debt_to_income_ratio", "tract_to_msa_income_percentage"):
+        return f"{x:.0f}%"
+    if f == "loan_to_value_ratio":
+        return f"{x:.1f}%"
+    return f"{x:.0f} years"
 
 
-def num_input(feature, container, step=1.0, fmt="%.0f"):
-    lo, hi = C.NUMERIC_RANGES[feature]
-    val = float(np.clip(inp[feature], lo, hi))
-    return container.number_input(C.FEATURE_LABELS[feature], min_value=float(lo), max_value=float(hi),
-                                  value=val, step=step, format=fmt, key=f"in_{feature}")
+def short(f):
+    """Feature name without its unit, for sentences."""
+    return re.sub(r"\s*\(.*?\)", "", C.FEATURE_LABELS[f])
 
 
-# ---------------------------------------------------------------- input form
-with st.form("application"):
-    c1, c2, c3, c4 = st.columns(4)
-    c1.markdown("**Loan**")
-    v = {}
-    v["loan_amount"] = num_input("loan_amount", c1, 5_000.0)
-    v["loan_term"] = num_input("loan_term", c1, 12.0)
-    for f in ["loan_type", "loan_purpose", "lien_status", "open_end_line_of_credit",
-              "interest_only_payment", "balloon_payment", "conforming_loan_limit"]:
-        v[f] = cat_select(None, f, c1 if f in ("loan_type", "loan_purpose", "lien_status") else c2)
-    c2.markdown("**Property**")
-    v["property_value"] = num_input("property_value", c2, 5_000.0)
-    v["loan_to_value_ratio"] = num_input("loan_to_value_ratio", c2, 0.5, "%.1f")
-    for f in ["occupancy_type", "construction_method", "total_units"]:
-        v[f] = cat_select(None, f, c2)
-    c3.markdown("**Applicant**")
-    v["income"] = num_input("income", c3, 1.0)
-    v["debt_to_income_ratio"] = c3.selectbox(
-        C.FEATURE_LABELS["debt_to_income_ratio"], DTI_CHOICES,
-        index=DTI_CHOICES.index(min(DTI_CHOICES, key=lambda d: abs(d - inp["debt_to_income_ratio"]))),
-        format_func=lambda d: DTI_LABEL.get(d, f"{d:.0f}%"), help="HMDA reports DTI in bands; 36–49% exactly.",
-        key="in_debt_to_income_ratio")
-    v["applicant_age"] = c3.selectbox(
-        C.FEATURE_LABELS["applicant_age"], list(AGE_CHOICES),
-        index=list(AGE_CHOICES).index(min(AGE_CHOICES, key=lambda a: abs(a - inp["applicant_age"]))),
-        format_func=AGE_CHOICES.get, key="in_applicant_age")
-    for f in ["has_coapplicant", "submission_of_application", "business_or_commercial_purpose"]:
-        v[f] = cat_select(None, f, c3)
-    c4.markdown("**Neighbourhood**")
-    v["tract_to_msa_income_percentage"] = num_input("tract_to_msa_income_percentage", c4, 1.0)
-    v["ffiec_msa_md_median_family_income"] = c4.selectbox(
-        C.FEATURE_LABELS["ffiec_msa_md_median_family_income"], METRO_INCOMES,
-        index=METRO_INCOMES.index(min(METRO_INCOMES, key=lambda m: abs(m - inp["ffiec_msa_md_median_family_income"]))),
-        format_func=lambda m: f"${m:,.0f}", help="One value per Oregon metro area (FFIEC estimate).",
-        key="in_ffiec_msa_md_median_family_income")
-    v["tract_median_age_of_housing_units"] = num_input("tract_median_age_of_housing_units", c4, 1.0)
-    submitted = st.form_submit_button("Predict and explain", type="primary")
+def nearest(options, x):
+    return min(options, key=lambda o: abs(o - x))
 
 
-# ---------------------------------------------------------------- validation
+def field(feature, container, source, prefix):
+    """One input widget, pre-filled from `source`."""
+    label, key = C.FEATURE_LABELS[feature], f"{prefix}{feature}"
+    if feature == "loan_to_value_ratio":  # typed exactly: grouping it into ranges hurt accuracy
+        lo, hi = C.NUMERIC_RANGES[feature]
+        return container.number_input(label, float(lo), float(hi), float(np.clip(source[feature], lo, hi)),
+                                      step=1.0, format="%.1f", key=key)
+    if feature in C.CATEGORICAL_FEATURES:
+        options = list(engine.levels[feature])
+        value = int(source[feature])
+    else:
+        options = OPTIONS[feature]
+        value = nearest(options, source[feature])
+    return container.selectbox(label, options, index=options.index(value),
+                               format_func=lambda x: show_value(feature, x), key=key)
+
+
+# ---------------------------------------------------------------- state
+state = st.session_state
+state.setdefault("inputs", DEFAULTS.copy())
+state.setdefault("view", "form")
+
+
+def clear_widgets(prefix):
+    for k in [k for k in state.keys() if str(k).startswith(prefix)]:
+        del state[k]
+
+
+def load_random():
+    r = examples.sample(1).iloc[0]
+    state.inputs = {f: (int(r[f]) if f in C.CATEGORICAL_FEATURES else float(r[f])) for f in C.FEATURES}
+    state.example_truth = "Denied" if int(r[C.TARGET]) == 1 else "Approved"
+    # compare against what the dropdowns will show, to know whether the user edited the example
+    state.loaded_example = {f: (x if f in C.CATEGORICAL_FEATURES or f == "loan_to_value_ratio"
+                                else nearest(OPTIONS[f], x)) for f, x in state.inputs.items()}
+    clear_widgets("in_")
+
+
+def reset_form():
+    state.inputs = DEFAULTS.copy()
+    state.pop("example_truth", None)
+    clear_widgets("in_")
+
+
+def check_application():
+    new = {f: state[f"in_{f}"] for f in C.FEATURES}
+    loaded = state.get("loaded_example")
+    if loaded is None or any(abs(float(new[f]) - float(loaded[f])) > 1e-9 for f in C.FEATURES):
+        state.pop("example_truth", None)  # edited example: the real outcome no longer applies
+    state.inputs = new
+    state.view = "result"
+    state.scroll_top = True
+    clear_widgets("wi_")
+
+
+def edit_application():
+    state.view = "form"
+    state.scroll_top = True
+    clear_widgets("in_")
+
+
+# ---------------------------------------------------------------- header
+st.html("""<style>
+.block-container {padding-top: 4.2rem; padding-bottom: 2rem; max-width: 1180px;}
+</style>
+<div style="color:#8a93a3;font-size:0.85rem;margin:0;">Dataset: HMDA 2024, Oregon mortgage applications (CFPB / FFIEC)</div>
+<div style="font-size:2.1rem;font-weight:700;line-height:1.35;margin:0;">🏠 Manzoor Hai?</div>
+<div style="color:#4a5568;margin:0 0 .6rem 0;">Check whether a mortgage is likely to be approved, and see why.</div>""")
+if state.pop("scroll_top", False):  # new page view: start from the top
+    st.components.v1.html("<script>const m=window.parent.document.querySelector('[data-testid=\"stMain\"]');"
+                          "if(m){m.scrollTo(0,0);}</script>", height=0)
+
 def validate(v):
     errors, warnings = [], []
     for f, (lo, hi) in C.NUMERIC_RANGES.items():
@@ -182,46 +203,120 @@ def validate(v):
     return errors, warnings
 
 
-if submitted:
-    new_inputs = {f: v[f] for f in C.FEATURES}
-    loaded = st.session_state.get("loaded_example")
-    if loaded is None or any(abs(float(new_inputs[f]) - float(loaded[f])) > 1e-9 for f in C.FEATURES):
-        st.session_state.pop("example_truth", None)  # user edited the example: actual outcome no longer applies
-    st.session_state.inputs = new_inputs
-    st.session_state.run = True
 
-if "example_truth" in st.session_state:
-    st.info(f"Loaded a real held-out application. Its actual outcome was **{st.session_state.example_truth}**.")
+@st.cache_data(show_spinner=False)
+def predict(row_tuple: tuple) -> float:
+    x = pd.DataFrame([dict(zip(C.FEATURES, row_tuple))])
+    for c in C.CATEGORICAL_FEATURES:
+        x[c] = x[c].astype(int)
+    return float(load_engine().predict(x)[0])
 
-if not st.session_state.get("run"):
+
+def as_row(values):
+    return tuple(float(values[f]) for f in C.FEATURES)
+
+
+# ================================================================ view 1: application form
+if state.view == "form":
+    b1, b2, _ = st.columns([1.3, 1, 4])
+    b1.button("🎲 Try a real applicant", on_click=load_random, width="stretch")
+    b2.button("↺ Reset", on_click=reset_form, width="stretch")
+
+    GROUPS = {
+        "💰 Loan": ["loan_amount", "loan_term", "loan_purpose", "loan_type", "lien_status",
+                    "conforming_loan_limit", "open_end_line_of_credit", "interest_only_payment",
+                    "balloon_payment"],
+        "👤 Applicant": ["income", "debt_to_income_ratio", "applicant_age", "has_coapplicant",
+                         "submission_of_application", "business_or_commercial_purpose"],
+        "🏡 Property": ["property_value", "loan_to_value_ratio", "occupancy_type", "construction_method",
+                        "total_units"],
+        "📍 Neighbourhood": ["tract_to_msa_income_percentage", "ffiec_msa_md_median_family_income",
+                            "tract_median_age_of_housing_units"],
+    }
+    left, right = st.columns(2)
+    for title, column in zip(GROUPS, [left, right, left, right]):
+        box = column.container(border=True)
+        box.markdown(f"**{title}**")
+        cols = box.columns(2)
+        for i, f in enumerate(GROUPS[title]):
+            field(f, cols[i % 2], state.inputs, "in_")
+    st.button("Check my application", type="primary", on_click=check_application, width="stretch")
     st.stop()
 
-v = {f: st.session_state.inputs[f] for f in C.FEATURES}
+# ================================================================ view 2: result
+base = state.inputs
+LEVERS = ["loan_amount", "property_value", "loan_term", "has_coapplicant", "income", "debt_to_income_ratio"]
+
+top_left, top_right = st.columns([3, 2], gap="medium")
+with top_left:
+    box = st.container(border=True)
+    box.markdown("**🔧 What if you change something?** The result updates straight away.")
+    cols = box.columns(2)
+    changes = {}
+    for i, f in enumerate(LEVERS):
+        picked = field(f, cols[i % 2], base, "wi_")
+        shown = base[f] if f in C.CATEGORICAL_FEATURES else nearest(OPTIONS[f], base[f])
+        if picked != shown:
+            changes[f] = picked
+    b1, b2 = box.columns(2)
+    b1.button("↺ Undo changes", on_click=clear_widgets, args=("wi_",), disabled=not changes, width="stretch")
+    b2.button("← Edit full application", on_click=edit_application, width="stretch")
+
+v = {**base, **changes}
+# Loan amount and property value also move the combined loan-to-value, so recalculate it.
+if "loan_amount" in changes or "property_value" in changes:
+    debt = base["loan_to_value_ratio"] / 100 * base["property_value"] + v["loan_amount"] - base["loan_amount"]
+    v["loan_to_value_ratio"] = 100 * debt / v["property_value"]
+
 errors, warns = validate(v)
-for w in warns:
-    st.warning(w)
 if errors:
-    for e in errors:
-        st.error(e)
+    with top_right:
+        for e_ in errors:
+            st.error(e_)
     st.stop()
 
-row = tuple(float(v[f]) for f in C.FEATURES)
-with st.spinner("Computing prediction, SHAP and LIME…"):
-    e = run_explanation(row, int(lime_seed), int(lime_samples))
+p, p0 = predict(as_row(v)), predict(as_row(base))
+approved = p < THRESH
+with top_right:
+    colour = ("#f0f9f4", "#9ad3b2", "#1e6b43") if approved else ("#fdf3f2", "#eeb4ad", "#9b2c22")
+    st.html(f'<div style="background:{colour[0]};border:1px solid {colour[1]};color:{colour[2]};border-radius:12px;'
+            f'padding:1rem 1.3rem;"><div style="font-size:2rem;font-weight:700;line-height:1.2;">'
+            f'{"✅ Likely approved" if approved else "❌ Likely denied"}</div>'
+            f'<div>Chance of approval <b>{1 - p:.1%}</b> &nbsp;·&nbsp; Chance of denial <b>{p:.1%}</b></div></div>')
+    st.progress(min(max(p, 0.0), 1.0), text=f"Denial risk {p:.1%} (typical: {meta['denial_rate_train']:.0%})")
+    if changes:
+        diff = (p - p0) * 100
+        move = "no change" if abs(diff) < 0.05 else f"{abs(diff):.1f} points {'higher' if diff > 0 else 'lower'}"
+        st.info(f"Denial risk is **{move}** than your original {p0:.1%}.")
+        if "loan_to_value_ratio" in v and v["loan_to_value_ratio"] != base["loan_to_value_ratio"]:
+            st.caption(f"Combined loan-to-value is now {v['loan_to_value_ratio']:.1f}%.")
+    elif "example_truth" in state:
+        st.info(f"Real applicant. The actual outcome was **{state.example_truth}**.")
+    st.caption(f"Marked as denied when the risk is {THRESH:.0%} or more.")
+    for w in warns:
+        st.warning(w)
 
-# ---------------------------------------------------------------- prediction
-st.divider()
-p = e.p_denied
-label = "Denied" if p >= THRESH else "Approved"
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Predicted outcome", label)
-m2.metric("P(denied)", f"{p:.1%}")
-m3.metric("P(approved)", f"{1 - p:.1%}")
-m4.metric("Decision threshold", f"{THRESH:.2f}", help="Chosen to maximise F1 on out-of-fold training "
-          "predictions (denials are the minority class). At 0.5 the label would be "
-          f"{'Denied' if p >= 0.5 else 'Approved'}.")
-st.progress(min(max(p, 0.0), 1.0), text=f"Denial probability {p:.1%} (training-set average {meta['denial_rate_train']:.1%})")
+with st.spinner("Working out the reasons…"):
+    e = run_explanation(as_row(v), LIME_SEED, LIME_SAMPLES)
 
+# ---------------------------------------------------------------- plain summary
+st.subheader("In plain words")
+up = e.shap_values[e.shap_values > 0].sort_values(ascending=False).head(3)
+down = e.shap_values[e.shap_values < 0].sort_values().head(3)
+good, bad = st.columns(2)
+with good.container(border=True):
+    st.markdown("**👍 Helping the application**")
+    for f, x in down.items():
+        st.markdown(f"- {short(f)}: **{show_value(f, v[f])}** (risk {abs(x) * 100:.1f} points lower)")
+with bad.container(border=True):
+    st.markdown("**👎 Hurting the application**")
+    for f, x in up.items():
+        st.markdown(f"- {short(f)}: **{show_value(f, v[f])}** (risk {x * 100:.1f} points higher)")
+agree_txt = ("The two explanation methods largely agree here" if e.top3_agreement >= 2 / 3 else
+             "The two explanation methods only partly agree here, so treat these reasons as a guide")
+st.markdown(f"{agree_txt} (top-3 agreement {e.top3_agreement:.2f}, LIME fit R² {e.lime_r2:.2f}).")
+
+# ---------------------------------------------------------------- charts
 t = e.table()
 
 
@@ -236,25 +331,34 @@ def bar(ax, vals, title, xlabel, rules=None):
     ax.margins(x=0.25)
 
 
-tab1, tab2, tab3, tab4 = st.tabs(["Explanations", "Diagnostics", "Agreement", "Plain-language summary"])
-with tab1:
-    a, b = st.columns(2)
-    with a:
-        st.subheader("SHAP")
-        fig, ax = plt.subplots(figsize=(6.5, 4.8))
-        bar(ax, e.shap_values, "SHAP: contribution to P(denied)", "Change in probability vs baseline")
-        st.pyplot(fig); plt.close(fig)
-        st.caption("Orange pushes towards denial; blue pushes towards approval. Values add up exactly: "
-                   f"baseline {e.shap_base:.3f} + sum of contributions = {e.shap_recon:.3f}.")
-    with b:
-        st.subheader("LIME")
-        fig, ax = plt.subplots(figsize=(6.5, 4.8))
-        bar(ax, e.lime_weights, "LIME: local surrogate weights for P(denied)", "Weight (probability scale)",
-            rules=e.lime_rules)
-        st.pyplot(fig); plt.close(fig)
-        st.caption("LIME perturbs the applicant thousands of times, fits a weighted linear model to the "
-                   "black-box output nearby, and reports the weight of each condition the applicant meets.")
+a, b = st.columns(2)
+with a:
+    st.subheader("SHAP")
+    fig, ax = plt.subplots(figsize=(6.5, 4.8))
+    bar(ax, e.shap_values, "SHAP: contribution to P(denied)", "Change in probability vs baseline")
+    fig.tight_layout(); st.pyplot(fig); plt.close(fig)
+    st.caption("Orange pushes towards denial; blue pushes towards approval. Values add up exactly: "
+               f"baseline {e.shap_base:.3f} + sum of contributions = {e.shap_recon:.3f}.")
+with b:
+    st.subheader("LIME")
+    fig, ax = plt.subplots(figsize=(6.5, 4.8))
+    bar(ax, e.lime_weights, "LIME: local surrogate weights for P(denied)", "Weight (probability scale)",
+        rules=e.lime_rules)
+    fig.tight_layout(); st.pyplot(fig); plt.close(fig)
+    st.caption("LIME tries thousands of slightly different applications and fits a simple model to the "
+               "results near this one.")
 
+with st.expander("Limitations of these explanations"):
+    st.markdown("""
+- These explanations describe **what the model learned from past data**, not the lender's actual reasons and not what *causes* a denial. Changing one input will not necessarily change a real decision.
+- Important information lenders use, especially **credit score and credit history**, is not in the public data, so the model cannot see it. Its estimate can be far off for an individual.
+- SHAP values depend on the reference (baseline) group of past applicants; LIME depends on random sampling and on how values are grouped into ranges, so its weights can change if that sampling changes.
+- When features are related (for example loan amount and lien type), both methods may split credit between them in ways that are hard to interpret.
+- The model is trained on Oregon applications from 2024 and may not apply elsewhere or in other years.
+- The what-if panel changes only what you pick (and loan-to-value). In real life a bigger loan would also raise your debt-to-income, and adding a co-applicant would change your combined income.
+""")
+
+tab2, tab3 = st.tabs(["Diagnostics", "Agreement"])
 with tab2:
     a, b = st.columns(2)
     with a:
@@ -277,10 +381,12 @@ with tab2:
                                      "Absolute reconstruction error", "Output scale"]))
     st.subheader("Per-feature values")
     show = t.copy()
-    show.insert(0, "input", [f"{v[f]:,.1f}" if f not in C.CATEGORY_LABELS
-                             else str(C.CATEGORY_LABELS[f].get(int(v[f]), v[f])) for f in show.index])
+    show.insert(0, "Input", [show_value(f, v[f]) for f in show.index])
+    show["lime_rule"] = [e.lime_rules.get(f, "") for f in show.index]
     show.index = [C.FEATURE_LABELS[f] for f in show.index]
-    st.dataframe(show.rename(columns={"shap": "SHAP value", "lime": "LIME weight"}), width="stretch")
+    show = show.rename(columns={"shap": "SHAP value", "lime": "LIME weight", "shap_rank": "SHAP rank",
+                                "lime_rank": "LIME rank", "lime_rule": "LIME rule"})
+    st.dataframe(show, width="stretch")
 
 with tab3:
     st.subheader("Do SHAP and LIME tell the same story?")
@@ -299,36 +405,5 @@ with tab3:
     st.caption("Both methods explain the same output, P(denied), and both are expressed over the same 23 "
                "original input features, so the rankings are directly comparable.")
 
-with tab4:
-    st.subheader("What this means")
-    up = e.shap_values[e.shap_values > 0].sort_values(ascending=False).head(3)
-    down = e.shap_values[e.shap_values < 0].sort_values().head(3)
-
-    def describe(f):
-        val = v[f]
-        if f in C.CATEGORY_LABELS:
-            return f"{C.FEATURE_LABELS[f].lower()} = {C.CATEGORY_LABELS[f].get(int(val), val)}"
-        return f"{C.FEATURE_LABELS[f].lower()} of {val:,.0f}"
-
-    level = "high" if p >= 0.5 else "elevated" if p >= THRESH else "low"
-    st.markdown(
-        f"The model estimates a **{p:.0%} chance this application would be denied**, which is {level} compared "
-        f"with the typical application ({meta['denial_rate_train']:.0%}).")
-    if len(up):
-        st.markdown("**Factors that raised the estimated risk most:** " +
-                    "; ".join(f"{describe(f)} (+{s * 100:.1f} points)" for f, s in up.items()) + ".")
-    if len(down):
-        st.markdown("**Factors that lowered it most:** " +
-                    "; ".join(f"{describe(f)} ({s * 100:.1f} points)" for f, s in down.items()) + ".")
-    agree_txt = ("The two explanation methods largely agree on what matters here"
-                 if e.top3_agreement >= 2 / 3 else
-                 "The two explanation methods only partly agree here, so read the factors as indicative")
-    st.markdown(f"{agree_txt} (top-3 agreement {e.top3_agreement:.2f}, LIME fit R² {e.lime_r2:.2f}).")
-    st.markdown("""
-**Limitations to keep in mind**
-- These explanations describe **what the model learned from past data**, not the lender's actual reasons and not what *causes* a denial. Changing one input will not necessarily change a real decision.
-- Important information lenders use, especially **credit score and credit history**, is not in the public data, so the model cannot see it. Its estimate can be far off for an individual.
-- SHAP values depend on the reference (baseline) group of past applicants; LIME depends on random sampling and on how values are grouped into ranges, so its weights can change between runs (see the seed setting in the sidebar).
-- When features are related (for example loan amount and lien type), both methods may split credit between them in ways that are hard to interpret.
-- The model is trained on Oregon applications from 2024 and may not apply elsewhere or in other years.
-""")
+st.caption("Educational project, not financial advice. Race, ethnicity, sex and neighbourhood minority share "
+           "are deliberately not used by the model.")
