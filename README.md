@@ -2,7 +2,7 @@
 
 An end-to-end ML project that predicts whether a US mortgage application is **denied**, and explains each prediction with **SHAP** and **LIME**. The model is served in a Streamlit web app that loads saved model and explainer artifacts and never retrains.
 
-- **Live app:** `<add Streamlit Community Cloud URL>`
+- **Live app:** https://hmda-explainable-ml.streamlit.app/
 - **Data:** Home Mortgage Disclosure Act (HMDA) loan-level data, 2024, Oregon. Only originated (`action_taken = 1`) and denied (`action_taken = 3`) applications are used. The data comes from the [CFPB / FFIEC Data Browser](https://ffiec.cfpb.gov/data-browser/) and is US public data.
 - **Task:** binary classification. The target is `P(denied)`, and 18.5% of applications are denials.
 - **Final model:** LightGBM. Test ROC-AUC is 0.870, against 0.800 for the logistic-regression baseline.

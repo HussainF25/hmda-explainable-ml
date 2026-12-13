@@ -22,6 +22,7 @@ from src import config as C  # noqa: E402
 
 EXP, FIG = ROOT / "experiments", ROOT / "reports" / "figures"
 REPO_URL = "https://github.com/HussainF25/hmda-explainable-ml"
+APP_URL = "https://hmda-explainable-ml.streamlit.app/"
 TEAM = [("Abdul Hadi Yousfani", "33949"), ("Hussain Farooqi", "33941"), ("Muhammad Shayan Ashraf", "33928")]
 
 meta = json.loads((ROOT / "artifacts" / "metadata.json").read_text())
@@ -170,7 +171,7 @@ for r in t0.runs:
     r.font.size = Pt(18)
 p("Machine Learning, Project 2: Building and Deploying an Explainable ML Application. Team: "
   + "; ".join(f"{n} ({i})" for n, i in TEAM) + ".")
-p(("**", "Repository: "), REPO_URL, "   ", ("**", "App: "), "[PLACEHOLDER: Streamlit Community Cloud URL]")
+p(("**", "Repository: "), REPO_URL, "   ", ("**", "App: "), APP_URL)
 
 h("1. Executive overview", 1)
 p(f"We predict whether an Oregon mortgage application filed in 2024 will be denied, using the public HMDA "
@@ -364,7 +365,10 @@ p("The user enters one application on a form grouped into Loan, Applicant, Prope
   "A limitations note says that explanations describe the model, not the lender's reasons or causes; that credit "
   "scores are not in the data; that LIME depends on sampling and binning; that correlated inputs blur credit; and "
   "that the model covers Oregon 2024 only.")
-p("[PLACEHOLDER: one or two screenshots of the deployed app]").runs[0].bold = True
+fig("app_result.png", "The app's result view for a sample applicant: verdict and probabilities, what-if panel, "
+    "plain-language summary and the SHAP and LIME charts on the probability scale.", 4.7)
+fig("app_diagnostics.png", "Diagnostics tab for the same applicant: LIME fidelity, black-box vs surrogate prediction, "
+    "and the SHAP baseline, reconstruction and absolute error.", 5.6)
 
 h("4.2 Architecture and MLOps", 2)
 p(f"The app runs on Streamlit Community Cloud (Python 3.14) from the repository's main branch. Training writes "
@@ -389,9 +393,16 @@ bullets([
 
 # ================================================================== 5. links, team, AI
 h("5. Links, team contributions and AI usage", 1)
-p(("**", "GitHub: "), REPO_URL, "   ", ("**", "App: "), "[PLACEHOLDER: Streamlit Community Cloud URL]")
-table(pd.DataFrame([(n, i, "[PLACEHOLDER: contribution]") for n, i in TEAM],
-                   columns=["Member", "Student ID", "Contribution"]), "Team contributions.", widths=[2.0, 1.0, 3.9])
+p(("**", "GitHub: "), REPO_URL, "   ", ("**", "App: "), APP_URL)
+CONTRIB = [
+    "Data acquisition and cleaning, exploratory analysis, leakage audit and preprocessing design (Sections 2.1–2.3).",
+    "Model training and GridSearchCV tuning, MLflow tracking, threshold selection, Streamlit app and deployment "
+    "(Sections 2.4–2.5 and 4).",
+    "SHAP and LIME implementation, 30-observation evaluation, representative cases, seed stability and LIME "
+    "sensitivity check (Section 3).",
+]
+table(pd.DataFrame([(n, i, c) for (n, i), c in zip(TEAM, CONTRIB)],
+                   columns=["Member", "Student ID", "Contribution"]), "Team contributions. All three members wrote and reviewed the report together.", widths=[1.7, 0.8, 4.4])
 p(("**", "AI usage declaration. "), "We used Claude (Anthropic) as a coding and writing assistant for the data, "
   "training, explanation and app code and for drafting this report. Every number was produced by running the "
   "repository code and is read from its output files. All team members reviewed and ran the code and understand "
