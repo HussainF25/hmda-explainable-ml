@@ -1,5 +1,10 @@
 {
-  "final_model": "xgboost",
+  "final_model": "lightgbm",
+  "best_params": {
+    "learning_rate": 0.05,
+    "max_depth": 6,
+    "n_estimators": 300
+  },
   "features": [
     "loan_amount",
     "income",
@@ -57,15 +62,16 @@
     "Approved",
     "Denied"
   ],
-  "decision_threshold_f1_oof": 0.360128790140152,
+  "decision_threshold_f1_oof": 0.32634995316953297,
   "n_train": 40000,
   "n_test": 10000,
   "denial_rate_train": 0.18475,
+  "n_grid_configs": 38,
   "test_auc_gain_vs_logreg": {
-    "mean": 0.07028014742555204,
+    "mean": 0.06928070239696799,
     "ci95": [
-      0.06166491277870428,
-      0.0784819697075157
+      0.059491190188474846,
+      0.07825659141188623
     ]
   },
   "versions": {

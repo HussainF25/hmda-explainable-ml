@@ -9,24 +9,23 @@
   ],
   "identical_top3_sets": 0,
   "identical_top3_order": 0,
-  "mean_pairwise_jaccard_top3": 0.38,
-  "mean_pairwise_jaccard_top5": 0.5238095238095238,
+  "mean_pairwise_jaccard_top3": 0.65,
+  "mean_pairwise_jaccard_top5": 0.6190476190476191,
   "top3_feature_frequency": {
     "loan_purpose": 5,
-    "open_end_line_of_credit": 3,
-    "occupancy_type": 2,
-    "construction_method": 2,
-    "loan_term": 2,
+    "debt_to_income_ratio": 5,
+    "occupancy_type": 3,
+    "property_value": 1,
     "total_units": 1
   },
-  "lime_r2_mean": 0.22915371710521,
-  "lime_r2_std": 0.00894250689312529,
+  "lime_r2_mean": 0.1832644243160792,
+  "lime_r2_std": 0.015092918942677164,
   "weight_cv_top5": {
-    "loan_purpose": 0.025263991740815055,
-    "open_end_line_of_credit": 0.06839103613089613,
-    "construction_method": 0.15922253471191672,
-    "occupancy_type": 0.1730318271024829,
-    "total_units": 0.3860482954721519
+    "loan_purpose": 0.04284111524811202,
+    "debt_to_income_ratio": 0.0643622028271309,
+    "occupancy_type": 0.25810857590402414,
+    "open_end_line_of_credit": 0.06167772962242184,
+    "construction_method": 0.22630813960844065
   },
-  "mean_spearman_between_seeds": 0.841600790513834
+  "mean_spearman_between_seeds": 0.8219367588932807
 }

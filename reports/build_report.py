@@ -88,21 +88,28 @@ doc.add_heading("Explaining Mortgage Denials: An Explainable ML Application on H
 p("Machine Learning, Project 2: Building and Deploying an Explainable ML Application")
 todo("team member names and student IDs, course section, submission date")
 
-xgb_t = test[(test.model == "xgboost") & (test.threshold == "0.5")].iloc[0]
-xgb_o = test[(test.model == "xgboost") & (test.threshold != "0.5")].iloc[0]
+fm = meta["final_model"]
+FM = {"xgboost": "XGBoost", "lightgbm": "LightGBM", "random_forest": "Random forest"}[fm]
+NAMES = {"logistic_regression": "Logistic regression", "random_forest": "Random forest",
+         "xgboost": "XGBoost", "lightgbm": "LightGBM"}
+fin_t = test[(test.model == fm) & (test.threshold == "0.5")].iloc[0]
+fin_o = test[(test.model == fm) & (test.threshold != "0.5")].iloc[0]
 lr_t = test[(test.model == "logistic_regression") & (test.threshold == "0.5")].iloc[0]
+lr_o = test[(test.model == "logistic_regression") & (test.threshold != "0.5")].iloc[0]
 gain = meta["test_auc_gain_vs_logreg"]
+cvi = cv.set_index("model")
+n_cfg = int(cv.n_configs.sum())
 
 h("Summary", 1)
 p(f"We predict whether a US mortgage application is denied using public Home Mortgage Disclosure Act (HMDA) data "
   f"for Oregon, 2024. After cleaning and a leakage audit, we model a 50,000-row stratified sample with 23 "
-  f"pre-decision features. A tuned XGBoost model reaches a test ROC-AUC of {xgb_t.roc_auc:.3f}, against "
+  f"pre-decision features. A grid-searched {FM} model reaches a test ROC-AUC of {fin_t.roc_auc:.3f}, against "
   f"{lr_t.roc_auc:.3f} for an interpretable logistic regression (ΔAUC {gain['mean']:+.3f}, 95% bootstrap CI "
   f"{gain['ci95'][0]:.3f} to {gain['ci95'][1]:.3f}). The model is deployed as a Streamlit app that loads saved "
   f"artifacts and explains every prediction with SHAP and LIME. Across 50 random test applications, SHAP "
-  f"reconstructs the predicted probability exactly (error below 2×10⁻⁷). LIME's local surrogate fits only "
-  f"moderately (median R² {evs.loc['lime_r2','median']:.2f}), and the two methods share "
-  f"{evs.loc['top3_agreement','mean']:.2f} of their top-3 features on average. When they share a feature, "
+  f"reconstructs the predicted probability exactly (maximum error {ev.shap_abs_error.max():.0e}). LIME's local "
+  f"surrogate fits only moderately (median R² {evs.loc['lime_r2','median']:.2f}). The two methods share "
+  f"{evs.loc['top3_agreement','mean']:.2f} of their top-3 features on average, and when they share a feature "
   f"they almost always agree on its direction ({evs.loc['directional_agreement','mean']:.2f}).")
 
 # ------------------------------------------------------------------ 1 modelling
@@ -165,67 +172,81 @@ bullets([
 fig("03_denial_rate_by_category.png", "Figure 2. Denial rate by category (dashed line: overall 18.5%).")
 
 h("1.4 Models and hyperparameter search", 2)
-p("All tuning used 5-fold stratified cross-validation on the training set only. Every learned transformation sits "
-  "inside an sklearn Pipeline and is refitted on each training fold. The test set was used once, at the end.")
+p("All tuning used GridSearchCV with 5-fold stratified cross-validation (shuffled, seed 42) on the training set "
+  "only. The test set was used once, at the end. Selection metric: ROC-AUC, which is threshold-free and robust to "
+  "the 18.5% imbalance. PR-AUC, log loss and F1 were recorded as well. No class weighting was used.")
 bullets([
-    "Interpretable baseline: logistic regression. log1p plus standardisation for money variables, "
-    "standardisation for other numeric variables, one-hot encoding for categoricals. Grid over C (8 values, "
-    "10⁻³ to 10²) × class_weight {none, balanced}: 16 configurations.",
-    "Black box 1: Random forest. Randomised search, 12 configurations (trees, depth, leaf size, max_features, "
-    "class weights).",
-    "Black box 2: XGBoost. Randomised search, 25 configurations (trees, learning rate, depth, min child weight, "
-    "subsample, column sample, L2, gamma).",
-    "Black box 3: LightGBM. Randomised search, 25 configurations.",
-    "Selection metric: ROC-AUC (threshold-free and robust to the 18.5% imbalance). PR-AUC, log loss and F1 "
-    "were recorded too. All 78 configurations are logged to MLflow (experiments/mlflow.db) and exported to CSV.",
+    "Interpretable baseline: logistic regression. Loan amount, income and property value are log-transformed "
+    "(np.log1p) and the 13 categorical features are one-hot encoded with pd.get_dummies (drop_first=True). The "
+    "dummy columns are fixed from the training set, and the test set (and any new input) is reindexed to exactly "
+    "those columns, so no information flows from test to train. StandardScaler and LogisticRegression form a "
+    "Pipeline, so the scaler is refitted inside every CV training fold. Grid: C ∈ {0.001, 0.01, 0.1, 1, 10, 100} "
+    "(6 configurations).",
+    "Black box 1: Random forest. Grid: n_estimators ∈ {200, 400} × max_depth ∈ {8, 12, 16, None} "
+    "(8 configurations).",
+    "Black box 2: XGBoost. Grid: n_estimators ∈ {300, 600} × max_depth ∈ {3, 5, 7} × learning_rate ∈ "
+    "{0.05, 0.1} (12 configurations).",
+    "Black box 3: LightGBM. Grid: n_estimators ∈ {300, 600} × max_depth ∈ {4, 6, 8} × learning_rate ∈ "
+    "{0.05, 0.1} (12 configurations).",
+    f"All {n_cfg} configurations are logged to MLflow (experiments/mlflow.db) and exported to CSV "
+    "(experiments/cv_results_*.csv).",
 ])
-cvt = cv[["model", "cv_roc_auc", "cv_roc_auc_std", "cv_pr_auc", "cv_log_loss", "n_configs"]].copy()
-cvt.columns = ["Model", "CV ROC-AUC", "± sd", "CV PR-AUC", "CV log loss", "# configs"]
+cvt = cv[["model", "cv_roc_auc", "cv_roc_auc_std", "cv_pr_auc", "cv_log_loss", "n_configs", "best_params"]].copy()
+cvt["model"] = cvt.model.map(NAMES)
+cvt["best_params"] = cvt.best_params.apply(lambda s_: ", ".join(f"{k.replace('clf__', '')}={v}" for k, v in json.loads(s_).items()))
+cvt.columns = ["Model", "CV ROC-AUC", "± sd", "CV PR-AUC", "CV log loss", "# configs", "Best grid point"]
 p("Table 3. Best configuration per family (5-fold CV on 40,000 training rows).", italic=True)
 table(cvt, 4)
-best = json.loads(cv.set_index("model").loc["xgboost", "best_params"])
-p("Final model choice. XGBoost had the best mean CV ROC-AUC (0.8699) and the best CV log loss. LightGBM was "
-  "statistically indistinguishable (0.8691, within one standard deviation), and both beat the random forest. "
-  "We chose XGBoost; between the two near-ties, XGBoost was also three times faster to tune. Chosen "
-  "hyperparameters: " + ", ".join(f"{k} = {v:.3g}" if isinstance(v, float) else f"{k} = {v}" for k, v in best.items()) + ".")
-p(f"Decision threshold. Because denials are the minority class, we also report a threshold of "
-  f"{meta['decision_threshold_f1_oof']:.2f}, chosen to maximise F1 on out-of-fold training predictions "
-  "(never on test data). The app uses it to label outcomes, and always shows the probability as well.")
+bb = cv[cv.model != "logistic_regression"].sort_values("cv_roc_auc", ascending=False)
+runner = bb.iloc[1]
+p(f"Final model choice. {FM} had the best mean CV ROC-AUC ({cvi.loc[fm, 'cv_roc_auc']:.4f} ± "
+  f"{cvi.loc[fm, 'cv_roc_auc_std']:.4f}) and the best CV log loss ({cvi.loc[fm, 'cv_log_loss']:.4f}). "
+  f"{NAMES[runner.model]} was within one standard deviation ({runner.cv_roc_auc:.4f}), so the boosted models are "
+  f"practically tied; we follow the pre-set rule of choosing the best CV ROC-AUC. Chosen hyperparameters: "
+  + ", ".join(f"{k} = {v}" for k, v in meta["best_params"].items()) + ".")
+p(f"Decision threshold. Because denials are the minority class, we also report the threshold that maximises F1 "
+  f"on out-of-fold training predictions. These come from a manual 5-fold StratifiedKFold loop: each fold's model "
+  f"is fitted on the other four folds and predicts the held-out fold. The test set is never used. For {FM} the "
+  f"threshold is {meta['decision_threshold_f1_oof']:.2f}. The app uses it to label outcomes and always shows the "
+  "probability as well.")
 
 h("1.5 Test-set performance", 2)
-tt = test.copy(); tt.columns = ["Model", "Threshold", "ROC-AUC", "PR-AUC", "Log loss", "Brier", "Accuracy",
-                               "Precision", "Recall", "F1"]
+tt = test.copy(); tt["model"] = tt.model.map(NAMES)
+tt.columns = ["Model", "Threshold", "ROC-AUC", "PR-AUC", "Log loss", "Accuracy", "Precision", "Recall", "F1"]
 p("Table 4. Held-out test set (10,000 applications, used once).", italic=True)
 table(tt)
-p(f"XGBoost on test: ROC-AUC {xgb_t.roc_auc:.3f}, PR-AUC {xgb_t.pr_auc:.3f} (prevalence 0.185), Brier "
-  f"{xgb_t.brier:.3f}. At the F1-optimal threshold it reaches precision {xgb_o.precision:.2f}, recall "
-  f"{xgb_o.recall:.2f} and F1 {xgb_o.f1:.2f}. Test results are within 0.004 AUC of CV, which indicates no "
-  "overfitting to the validation folds.")
+best_test = test[test.threshold == "0.5"].sort_values("roc_auc", ascending=False).iloc[0]
+p(f"{FM} on test: ROC-AUC {fin_t.roc_auc:.3f}, PR-AUC {fin_t.pr_auc:.3f} (prevalence 0.185), log loss "
+  f"{fin_t.log_loss:.3f}. At its OOF-F1 threshold it reaches precision {fin_o.precision:.2f}, recall "
+  f"{fin_o.recall:.2f} and F1 {fin_o.f1:.2f}. The test AUC is within {abs(fin_t.roc_auc - cvi.loc[fm, 'cv_roc_auc']):.3f} "
+  "of the CV estimate, so there is no sign of overfitting to the validation folds."
+  + (f" On the test set {NAMES[best_test.model]} scores slightly higher (ROC-AUC {best_test.roc_auc:.3f}); the "
+     "difference is smaller than the CV standard deviation, and choosing on test results would be selection on "
+     "the test set, so we keep the CV-based choice." if best_test.model != fm else ""))
 
 h("1.6 Accuracy vs interpretability", 2)
-p(f"The black box gains ΔAUC = {gain['mean']:+.3f} (95% bootstrap CI {gain['ci95'][0]:.3f} to {gain['ci95'][1]:.3f}) "
-  f"and PR-AUC rises from {lr_t.pr_auc:.2f} to {xgb_t.pr_auc:.2f}. At comparable thresholds, F1 rises from 0.51 "
-  "to 0.63, and the Brier score halves (0.180 to 0.089). Part of the Brier gap comes from the baseline's best "
-  "configuration using balanced class weights, which inflates its probabilities; the AUC and PR-AUC gains are "
-  "unaffected by this.")
+p(f"The black box gains ΔAUC = {gain['mean']:+.3f} (95% bootstrap CI {gain['ci95'][0]:.3f} to {gain['ci95'][1]:.3f}). "
+  f"PR-AUC rises from {lr_t.pr_auc:.2f} to {fin_t.pr_auc:.2f}, log loss falls from {lr_t.log_loss:.3f} to "
+  f"{fin_t.log_loss:.3f}, and at each model's OOF-F1 threshold F1 rises from {lr_o.f1:.2f} to {fin_o.f1:.2f} "
+  f"(recall {lr_o.recall:.2f} → {fin_o.recall:.2f} at higher precision, {lr_o.precision:.2f} → {fin_o.precision:.2f}).")
 p("Is this worth losing built-in interpretability? We argue yes, with conditions:")
 bullets([
     "The gain is large and certain (the CI excludes zero by a wide margin). It mainly comes from non-linear "
     "effects that a linear model cannot represent without manual feature engineering: the sharp jump in denial "
-    "risk above 50% DTI, the U-shape at very low DTI, and interactions between lien status, loan purpose and LTV.",
-    "In a denial setting, a better-calibrated probability means fewer wrongly denied and wrongly approved "
-    "applicants, which is itself a fairness and consumer-protection benefit.",
+    "risk above 50% DTI, the U-shape at very low DTI, and interactions between lien status, loan purpose, loan "
+    "type and LTV.",
+    "In a denial setting, a more accurate probability means fewer wrongly denied and wrongly approved applicants, "
+    "which is itself a fairness and consumer-protection benefit.",
     "The interpretability loss is partly recovered with post-hoc explanations. SHAP is exact for tree models "
-    "(Section 2), so each decision's reasons can be audited.",
-    "The case against: post-hoc explanations describe the model, not the lender's actual reasoning, and LIME "
-    "in particular can be unreliable (Section 3). In a regulated production setting we would keep the logistic "
-    "model as a challenger, add monotonicity constraints to XGBoost (for example, risk not decreasing in DTI "
-    "above 50%), and use SHAP rather than LIME for adverse-action reasons.",
+    "(Section 3), so each decision's reasons can be audited.",
+    "The case against: post-hoc explanations describe the model, not the lender's actual reasoning, and LIME in "
+    "particular can be unreliable (Section 3). In a regulated production setting we would keep the logistic "
+    "model as a challenger and use SHAP rather than LIME for adverse-action reasons.",
 ])
 
 # ------------------------------------------------------------------ 2 explainability
 h("2. Explainability: implementation", 1)
-p("Both methods explain exactly the same output: the XGBoost probability of denial, P(denied | x), on the "
+p(f"Both methods explain exactly the same output: the {FM} probability of denial, P(denied | x), on the "
   "probability scale (0–1). Both are expressed over the same 23 original input features. The tree models use "
   "integer codes for categoricals instead of one-hot columns, so each original feature has exactly one SHAP value "
   "and one LIME weight, and no mapping back from encoded columns is needed. A single module (src/explain.py) "
@@ -233,18 +254,21 @@ p("Both methods explain exactly the same output: the XGBoost probability of deni
 bullets([
     "SHAP: TreeExplainer with interventional perturbation against a fixed background of 200 training rows and "
     "model_output = 'probability'. The baseline (expected value) is the mean predicted probability over the "
-    "background (0.21). Baseline + Σ SHAP reconstructs the predicted probability, and the app reports the "
-    "absolute reconstruction error.",
-    "LIME: LimeTabularExplainer fitted on 5,000 training rows, with quartile discretisation of numeric features "
-    "and frequency-based sampling of categoricals; 5,000 perturbations per explanation. The weighted ridge "
-    "surrogate's R² (exp.score) is the local weighted fidelity. The app also shows the surrogate's prediction at "
-    "the instance next to the black-box prediction.",
+    f"background ({ev.shap_base.iloc[0]:.3f}). Baseline + Σ SHAP reconstructs the predicted probability, and the "
+    "app reports the absolute reconstruction error.",
+    "LIME: LimeTabularExplainer built from 5,000 training rows, with quartile discretisation of numeric features "
+    "and frequency-based sampling of categoricals; 5,000 perturbations per explanation, seed 42. All of LIME's "
+    "random states (sampler, ridge fit and the discretiser that samples within bins) are reset for every "
+    "explanation, so an explanation depends only on the applicant and the seed. The weighted ridge surrogate's "
+    "R² (exp.score) is the local weighted fidelity. The app also shows the surrogate's prediction at the instance "
+    "next to the black-box prediction.",
     "Agreement: features are ranked by |SHAP| and |LIME weight|. Top-3 agreement = |top-3 SHAP ∩ top-3 LIME| / 3. "
-    "Directional agreement = the share of shared features with the same sign. It is meaningful because a "
-    "positive value means 'pushes towards denial' in both methods. We also report the Spearman correlation of "
-    "absolute importances over all 23 features.",
+    "Directional agreement = the share of shared features with the same sign. It is meaningful because a positive "
+    "value means 'pushes towards denial' in both methods. We also report the Spearman correlation of absolute "
+    "importances over all 23 features.",
 ])
-fig("shap_global_beeswarm.png", "Figure 3. Global SHAP view (1,000 test rows): DTI, loan purpose and LTV dominate.", 5.2)
+gtop = ", ".join(L[f] for f in gimp.index[:3])
+fig("shap_global_beeswarm.png", f"Figure 3. Global SHAP view (1,000 test rows): {gtop} dominate.", 5.2)
 
 # ------------------------------------------------------------------ 3 evaluation
 h("3. Evaluation of explanations (50 random test observations)", 1)
@@ -257,82 +281,126 @@ s = s.reset_index().rename(columns={"index": "Metric", "count": "n"})
 p("Table 5. Summary statistics over the 50 observations.", italic=True)
 table(s[["Metric", "n", "mean", "median", "std", "min", "max"]], 3)
 agree_counts = ev.n_shared_top3.value_counts().reindex([0, 1, 2, 3], fill_value=0)
+n_dir = int(evs.loc['directional_agreement', 'count'])
 p(f"Distribution of shared top-3 features: 0 shared in {agree_counts[0]} cases, 1 in {agree_counts[1]}, "
-  f"2 in {agree_counts[2]} and 3 in {agree_counts[3]}. Directional agreement is undefined for the "
-  f"{agree_counts[0]} cases with no shared feature, so it is averaged over {int(evs.loc['directional_agreement','count'])}.")
+  f"2 in {agree_counts[2]} and 3 in {agree_counts[3]}. "
+  + (f"Every case shares at least one feature, so directional agreement is defined for all {n_dir}."
+     if agree_counts[0] == 0 else
+     f"Directional agreement is undefined for the {agree_counts[0]} cases with no shared feature, so it is "
+     f"averaged over {n_dir}."))
 fig("eval_distributions.png", "Figure 4. LIME fidelity, SHAP error, top-3 overlap, and fidelity vs predicted probability.")
+r2a = ev[["lime_r2", "top3_agreement"]].corr().iloc[0, 1]
+lt = ev.top3_lime.str.split("|").explode().value_counts()
+stp = ev.top3_shap.str.split("|").explode().value_counts()
 p("Interpretation:")
 bullets([
-    "SHAP is exact. The reconstruction error is at floating-point level (mean 7.8×10⁻⁸), as theory predicts for "
-    "TreeExplainer on the probability scale.",
-    f"LIME's surrogate is only a moderate local approximation: mean R² {evs.loc['lime_r2','mean']:.2f}, with 21 "
-    f"of 50 cases below 0.2 and only 8 at or above 0.4. Its prediction at the instance is off by "
-    f"{evs.loc['lime_abs_pred_gap','mean']:.2f} on average. Fidelity and agreement are positively correlated "
-    "(r = 0.50): when LIME fits well, it agrees more with SHAP.",
-    "Both methods identify the same main driver group. Debt-to-income, loan purpose and LTV are SHAP's top-3 "
-    "in 47, 40 and 32 of 50 cases, and loan purpose and LTV are also LIME's most frequent. But LIME puts DTI in "
-    "its top-3 only 10 times and instead often ranks rare binary categoricals (occupancy, construction method, "
-    "open-end credit) highly, which SHAP considers minor.",
+    f"SHAP is exact. The reconstruction error is at floating-point level (mean {ev.shap_abs_error.mean():.1e}, "
+    f"max {ev.shap_abs_error.max():.1e}), as theory predicts for TreeExplainer on the probability scale.",
+    f"LIME's surrogate is only a moderate local approximation: mean R² {evs.loc['lime_r2','mean']:.2f}, with "
+    f"{int((ev.lime_r2 < 0.2).sum())} of 50 cases below 0.2 and only {int((ev.lime_r2 >= 0.4).sum())} at or above "
+    f"0.4. Its prediction at the instance is off by {evs.loc['lime_abs_pred_gap','mean']:.2f} on average. Fidelity "
+    f"and agreement are only weakly related (r = {r2a:.2f}): a better LIME fit does not by itself mean LIME and "
+    "SHAP pick the same features.",
+    f"Both methods find the same main drivers. SHAP's most frequent top-3 features are {L[stp.index[0]]} "
+    f"({stp.iloc[0]}/50), {L[stp.index[1]]} ({stp.iloc[1]}/50) and {L[stp.index[2]]} ({stp.iloc[2]}/50). For LIME "
+    f"they are {L[lt.index[0]]} ({lt.iloc[0]}/50), {L[lt.index[1]]} ({lt.iloc[1]}/50) and {L[lt.index[2]]} "
+    f"({lt.iloc[2]}/50). The systematic difference is that LIME often puts occupancy "
+    f"({int(lt.get('occupancy_type', 0))}/50) in its top-3, which SHAP never puts in its top-3 "
+    f"({int(stp.get('occupancy_type', 0))}/50). Almost all applicants hold the common value (principal residence), "
+    "and LIME's weight measures what happens when perturbations flip it to a rare, riskier value (investment or "
+    "second home), not what this value contributes for this applicant.",
 ])
 
 h("3.1 Representative cases", 2)
 c1, c2, c3 = cases["high_fidelity_strong_agreement"], cases["low_lime_fidelity"], cases["lime_shap_disagreement"]
+
+
+def fv(case, feat, kind):
+    for r in case["top_features"]:
+        if r["feature"] == feat:
+            return r[kind]
+    return float("nan")
+
+
+def lbl(names):
+    return ", ".join(L[f] for f in names.split("|"))
+
+
 p("Case 1: High LIME fidelity with strong agreement. ", bold_prefix=None)
-p(f"Test row {c1['test_index']} (actual: denied). P(denied) = {c1['p_denied']:.3f}. LIME R² = {c1['lime_r2']:.2f} "
-  f"(the highest of the 50), top-3 agreement 0.67, directional agreement 1.0. The applicant earns $30k with "
-  f"DTI above 60% and LTV of 96.5% on a $305k purchase. SHAP attributes +0.64 to DTI, +0.11 to low income and "
-  f"+0.10 to high LTV. LIME also puts DTI and LTV at the top with the same signs. Why they agree: the prediction "
-  f"is driven by a few strong, monotone effects that sit in extreme quartile bins (DTI > 48, LTV > 89.9), so a "
-  f"linear model over 'in this bin or not' captures them well. Note that LIME's surrogate still predicts only "
-  f"{c1['lime_surrogate_pred']:.2f} against the model's 0.95. The linear surrogate cannot reproduce the "
-  f"saturation near 1, which SHAP's exact additive decomposition does.")
+p(f"Test row {c1['test_index']} (actual: {'denied' if c1['y_true'] else 'approved'}). P(denied) = "
+  f"{c1['p_denied']:.3f}. LIME R² = {c1['lime_r2']:.2f} (the highest among cases with strong agreement), top-3 "
+  f"agreement {c1['top3_agreement']:.2f}, directional agreement {c1['directional_agreement']:.1f}. The applicant "
+  f"earns ${c1['features']['income']:.0f}k with DTI above 60% and LTV of {c1['features']['loan_to_value_ratio']:.1f}% "
+  f"on a ${c1['features']['loan_amount']/1000:.0f}k purchase. SHAP top-3: {lbl(c1['top3_shap'])}; LIME top-3: "
+  f"{lbl(c1['top3_lime'])}. Both put DTI first (SHAP {fv(c1, 'debt_to_income_ratio', 'shap'):+.3f}, LIME "
+  f"{fv(c1, 'debt_to_income_ratio', 'lime'):+.3f}) and agree that high LTV adds risk. Why they agree: the "
+  "prediction is driven by a few strong, monotone effects that sit in extreme quartile bins (DTI > 48, LTV > 89.9), "
+  "so a linear model over 'in this bin or not' captures them well. They still differ in size: SHAP gives DTI "
+  f"almost all of the {c1['p_denied'] - ev.shap_base.iloc[0]:+.2f} move away from the baseline, while LIME spreads "
+  "it more evenly and even gives loan purpose (home purchase) a large negative weight. LIME's surrogate predicts "
+  f"{c1['lime_surrogate_pred']:.2f} against the model's {c1['p_denied']:.2f}: a linear surrogate cannot reproduce "
+  "the saturation near 1, which SHAP's exact decomposition does.")
 fig(c1["figure"], "Figure 5. Case 1: SHAP vs LIME for a high-fidelity, high-agreement case.", 5.8)
+
 p("Case 2: Low LIME fidelity. ", bold_prefix=None)
-p(f"Test row {c2['test_index']} (actual: approved). P(denied) = {c2['p_denied']:.3f}, but the LIME surrogate "
-  f"predicts {c2['lime_surrogate_pred']:.3f}, with R² = {c2['lime_r2']:.2f} (the lowest). This is a $685k refinance "
-  f"for an applicant earning $228k, with DTI 40% and LTV 80%: a mid-range, low-risk profile. SHAP's top "
-  f"factors are DTI (−0.11) and LTV (−0.03). LIME's top-3 is occupancy, open-end credit and business purpose, so "
-  f"there is zero overlap. Why fidelity is low:")
+p(f"Test row {c2['test_index']} (actual: {'denied' if c2['y_true'] else 'approved'}). P(denied) = "
+  f"{c2['p_denied']:.3f}, but the LIME surrogate predicts {c2['lime_surrogate_pred']:.3f}, with R² = "
+  f"{c2['lime_r2']:.3f} (the lowest of the 50). This is a ${c2['features']['loan_amount']/1000:.0f}k refinance for "
+  f"an applicant earning ${c2['features']['income']:.0f}k, with DTI {c2['features']['debt_to_income_ratio']:.0f}% "
+  f"and LTV {c2['features']['loan_to_value_ratio']:.0f}%: a mid-range, low-risk profile. SHAP top-3: "
+  f"{lbl(c2['top3_shap'])}; LIME top-3: {lbl(c2['top3_lime'])} (agreement {c2['top3_agreement']:.2f}). On the "
+  f"shared feature they agree closely (DTI: SHAP {fv(c2, 'debt_to_income_ratio', 'shap'):+.3f}, LIME "
+  f"{fv(c2, 'debt_to_income_ratio', 'lime'):+.3f}). Why fidelity is low:")
 bullets([
     "LIME's tabular sampler draws perturbations from the whole training distribution, not from a small "
     "neighbourhood. With 23 features the default kernel width (0.75·√23 ≈ 3.6) gives most samples similar "
     "weights, so the 'local' surrogate is close to a global linear fit of a highly non-linear model.",
-    "This applicant's numeric values fall in middle quartile bins (DTI 33–41, LTV 75–90), where the model is "
-    "flat. The variation in the perturbed sample comes from elsewhere (for example randomly switching to "
-    "investment property or a HELOC), and the ridge model attributes it to those binary flips.",
-    "For low-risk points the model's probability is bounded near 0 while perturbations reach high-risk "
-    "regions; a linear model cannot fit that floor, which pushes the surrogate prediction upwards.",
+    "This applicant's numeric values fall in middle quartile bins (DTI 33–41, LTV 75–90), where the model is flat. "
+    "Most variation in the perturbed sample comes from elsewhere (for example random switches to investment "
+    "property or manufactured housing), which the ridge model attributes to those binary flips.",
+    "For low-risk points the model's probability is bounded near 0 while perturbations reach high-risk regions; "
+    "a linear model cannot fit that floor, which pushes the surrogate prediction upwards.",
 ])
 fig(c2["figure"], "Figure 6. Case 2: low LIME fidelity.", 5.8)
+
 p("Case 3: Substantial disagreement between LIME and SHAP. ", bold_prefix=None)
-p(f"Test row {c3['test_index']} (actual: approved). P(denied) = {c3['p_denied']:.3f}, a $305k home-improvement "
-  f"HELOC (subordinate lien) for a high-income applicant (DTI 20–30%). Top-3 agreement is 0. SHAP: DTI (−0.08), "
-  f"loan term (−0.03), LTV (−0.03). LIME: construction method, occupancy and open-end credit. On loan term the "
-  f"two even disagree on sign: SHAP says −0.033 and LIME says +0.012. Reasons:")
+p(f"Test row {c3['test_index']} (actual: {'denied' if c3['y_true'] else 'approved'}). P(denied) = "
+  f"{c3['p_denied']:.3f}, but LIME's surrogate predicts {c3['lime_surrogate_pred']:.3f} (R² {c3['lime_r2']:.2f}). "
+  f"This is a ${c3['features']['loan_amount']/1000:.0f}k home-improvement HELOC (subordinate lien) on a "
+  f"${c3['features']['property_value']/1000:.0f}k home, with combined LTV {c3['features']['loan_to_value_ratio']:.0f}% "
+  f"and DTI {c3['features']['debt_to_income_ratio']:.0f}% (the 50–60% band). Only DTI appears in both top-3 lists "
+  f"(agreement {c3['top3_agreement']:.2f}). SHAP: {lbl(c3['top3_shap'])}. LIME: {lbl(c3['top3_lime'])}. The two also "
+  f"disagree on the HELOC: SHAP says it lowers risk ({fv(c3, 'open_end_line_of_credit', 'shap'):+.3f}), LIME says "
+  f"it raises it ({fv(c3, 'open_end_line_of_credit', 'lime'):+.3f}). Reasons:")
 bullets([
-    "Different reference points. SHAP compares the applicant to a background of typical applicants (expected "
-    "value 0.21). LIME's weights compare 'has this category / falls in this bin' against everything else in a "
-    "perturbation cloud. For a rare category held by the instance, or a common one (site-built, principal "
-    "residence), LIME measures what happens when it is flipped to a rare, risky value. That effect is large for "
-    "the few perturbed rows where it happens, but SHAP correctly weighs it as almost irrelevant for this applicant.",
-    "Discretisation. The loan-term quartile bin '≤ 360 months' contains almost all loans, so LIME cannot "
-    "distinguish this 300-month term from a 360-month one. SHAP sees the actual value.",
+    f"Discretisation. LIME's top bin 'DTI > 48' lumps 49%, 50–60% and >60% together, and the >60% group has an 87% "
+    f"denial rate. LIME's DTI weight ({fv(c3, 'debt_to_income_ratio', 'lime'):+.3f}) therefore carries the risk of "
+    f"the whole bin, far more than this applicant's DTI contributes according to SHAP "
+    f"({fv(c3, 'debt_to_income_ratio', 'shap'):+.3f}). This is also why the surrogate overshoots the model's "
+    "prediction so much.",
+    "Different reference points. SHAP compares the applicant with a background of typical applicants. LIME's "
+    "weights compare 'has this category' with everything else in the perturbation cloud. HELOCs are riskier on "
+    "average (30% vs 13% denial), which LIME picks up, but for this particular applicant (moderate LTV, small loan) "
+    "the model gives the HELOC a slightly protective effect, which SHAP reports.",
     "Correlated features. Lien status, open-end credit, loan purpose and loan amount are strongly linked. SHAP "
     "(interventional) and LIME (independent sampling) split credit among correlated features differently.",
 ])
 fig(c3["figure"], "Figure 7. Case 3: LIME and SHAP disagree.", 5.8)
 
 h("3.2 LIME sensitivity to discretisation (additional check)", 2)
-p("To test the explanation above, we re-ran LIME on the same 50 cases with decile discretisation and with no "
+p("To test these explanations, we re-ran LIME on the same 50 cases with decile discretisation and with no "
   "discretisation (SHAP unchanged):")
 at = abl.copy(); at.columns = ["LIME configuration", "R² mean", "R² median", "Top-3 agreement", "Directional", "DTI in LIME top-3 (of 50)"]
 table(at)
-p("Finer bins (deciles) separate the DTI > 60% risk cliff from moderate DTI. DTI enters LIME's top-3 in 31 of 50 "
-  "cases instead of 14, and agreement with SHAP rises to 0.57, but R² drops because each binary feature explains "
-  "less. Continuous LIME has the best R² but its weights are per-unit slopes, so the ranking depends on the "
-  "features' units, and directional agreement drops to 0.70. No setting is uniformly better. This shows that "
-  "LIME's explanations depend strongly on a design choice that a user never sees. The app uses the default "
-  "(quartile) setting, and this sensitivity is listed among its limitations.")
+ab = abl.set_index("config")
+q, d, cn = ab.iloc[0], ab.iloc[1], ab.iloc[2]
+p(f"Deciles lower the fit (R² {q.lime_r2_mean:.2f} → {d.lime_r2_mean:.2f}) because each binary feature explains "
+  f"less, while top-3 agreement moves from {q.top3_agreement_mean:.2f} to {d.top3_agreement_mean:.2f}. Continuous "
+  f"LIME has the best fit (R² {cn.lime_r2_mean:.2f}) and the highest top-3 overlap ({cn.top3_agreement_mean:.2f}), "
+  f"but its weights are per-unit slopes, so their signs and sizes depend on each feature's units and directional "
+  f"agreement drops to {cn.directional_mean:.2f}. No setting is uniformly better. LIME's explanations depend "
+  "strongly on a design choice that a user never sees. The app uses the default (quartile) setting, and this "
+  "sensitivity is listed among its limitations.")
 
 h("3.3 Seed stability", 2)
 p(f"For one observation (test row {stab['test_index']}, P(denied) = {stab_rows.p_denied.iloc[0]:.3f}, chosen as "
@@ -343,36 +411,42 @@ sr.columns = ["Seed", "LIME R²", "Surrogate prediction", "Top-3 features (by |w
 table(sr)
 fig("seed_stability.png", "Figure 8. LIME weights for the same applicant under five random seeds.", 5.5)
 freq = ", ".join(f"{L[k]} ({v}/5)" for k, v in stab["top3_feature_frequency"].items())
-p(f"Findings. Loan purpose is the most important feature under every seed, with a stable weight (coefficient of "
-  f"variation {stab['weight_cv_top5']['loan_purpose']:.3f}). Below it the ranking reshuffles: across seeds "
-  f"the top-3 sets are never identical. The mean pairwise Jaccard similarity is "
-  f"{stab['mean_pairwise_jaccard_top3']:.2f} for top-3 and {stab['mean_pairwise_jaccard_top5']:.2f} for top-5. "
-  f"Frequency in top-3: {freq}. The full weight vectors are strongly rank-correlated between seeds (mean Spearman "
-  f"ρ = {stab['mean_spearman_between_seeds']:.2f}), and R² is stable ({stab['lime_r2_mean']:.3f} ± "
-  f"{stab['lime_r2_std']:.3f}). The instability is therefore concentrated in small, nearly tied weights for "
-  "rare binary categoricals, exactly the features that SHAP considers unimportant. A user should trust LIME's "
-  "leading feature but not the order of the next few. SHAP (TreeExplainer) is deterministic. The app exposes "
-  "the LIME seed and sample size so this can be explored.")
+always = [L[k] for k, v in stab["top3_feature_frequency"].items() if v == 5]
+cvw = stab["weight_cv_top5"]
+p(f"Findings. {' and '.join(always)} are in the top-3 under every seed, with stable weights (coefficients of "
+  f"variation {', '.join(f'{L[k]} {cvw[k]:.2f}' for k, v in stab['top3_feature_frequency'].items() if v == 5 and k in cvw)}). "
+  f"The third place changes between seeds, so the top-3 sets are not identical across all seeds (mean pairwise "
+  f"Jaccard {stab['mean_pairwise_jaccard_top3']:.2f} for top-3, {stab['mean_pairwise_jaccard_top5']:.2f} for "
+  f"top-5). Frequency in top-3: {freq}. The full weight vectors are strongly rank-correlated between seeds "
+  f"(mean Spearman ρ = {stab['mean_spearman_between_seeds']:.2f}), and R² is stable ({stab['lime_r2_mean']:.3f} ± "
+  f"{stab['lime_r2_std']:.3f}). The instability is concentrated in small, nearly tied weights for rare binary "
+  "categoricals, which SHAP considers unimportant. A user can trust LIME's leading features but not the order "
+  "of the next ones. SHAP (TreeExplainer) is deterministic. The app fixes the LIME seed (42) and sample size "
+  "(5,000), so the same applicant always gets the same explanation.")
 
 # ------------------------------------------------------------------ 4 app & deployment
 h("4. Application and deployment", 1)
 h("4.1 Interface design", 2)
 bullets([
-    "Input form grouped into Loan, Property, Applicant and Neighbourhood. Categorical codes are shown as plain "
-    "labels, DTI and age use the same bands as HMDA, and there is a button to load a real held-out applicant "
-    "(the actual outcome is shown for comparison).",
-    "Validation: hard range limits on every numeric input, loan amount at most 150% of property value, a "
-    "consistency check between loan ÷ value and combined LTV, and a warning for loans above 15× income, which "
-    "are outside the training data.",
-    "Outputs: the predicted label (at the OOF-F1 threshold, also showing the 0.5 label), P(denied) and "
-    "P(approved), and four tabs:",
-    "  • Explanations: side-by-side SHAP and LIME bar charts on the same probability scale, coloured by "
-    "direction, with LIME's rules (for example 'DTI > 48').",
-    "  • Diagnostics: LIME R², black-box vs surrogate prediction and their gap; SHAP baseline, sum, "
-    "reconstructed output, absolute error, and the stated scale (probability of denial).",
-    "  • Agreement: top-3 agreement, directional agreement and the two top-3 lists.",
-    "  • Plain-language summary: generated text with the three factors that raised and lowered risk "
-    "(in percentage points), an agreement statement, and limitations written for a non-technical user.",
+    "Two views. The first is an application form grouped into Loan, Applicant, Property and Neighbourhood. "
+    "Categorical codes are shown as plain labels, and numeric inputs are dropdowns of realistic ranges (DTI and "
+    "age use the HMDA bands; LTV is typed exactly). A button loads a real held-out applicant, and the app shows "
+    "that applicant's actual outcome for comparison.",
+    "Validation: every input is limited to the training range, the loan amount may be at most 150% of the "
+    "property value, loan ÷ value is checked against combined LTV, and loans above 15× income get a warning "
+    "because they lie outside the training data.",
+    "Verdict first. The result view opens with 'Likely approved / Likely denied' (using the OOF-F1 threshold), the "
+    "chances of approval and denial, and a risk bar against the typical denial rate.",
+    "What-if panel: the applicant can change loan amount, property value, term, income, DTI or co-applicant and "
+    "see the new risk and the change in points straight away (LTV is recalculated). Undo and 'Edit full "
+    "application' return to the original.",
+    "'In plain words': the three factors helping and hurting the application, in percentage points of risk, plus "
+    "a statement of how far SHAP and LIME agree.",
+    "Side-by-side SHAP and LIME bar charts on the same probability scale, coloured by direction, with LIME's rules "
+    "(for example 'DTI > 48'), and an expander with the limitations written for a non-technical user.",
+    "Diagnostics tab: LIME R², black-box vs surrogate prediction and their gap; SHAP baseline, sum, reconstructed "
+    "output, absolute error and the stated scale (probability of denial); per-feature table. Agreement tab: top-3 "
+    "agreement, directional agreement and both top-3 lists.",
 ])
 todo("insert 2–3 screenshots of the deployed app (form, Explanations tab, Diagnostics tab)")
 
@@ -387,7 +461,7 @@ bullets([
     "A single source of truth: src/config.py defines features, labels and validation ranges, and "
     "src/explain.py is the one explanation engine. The app and the offline evaluation therefore cannot drift "
     "apart.",
-    "Experiment tracking: MLflow (SQLite backend in the repo) records all 78 configurations with parameters, "
+    f"Experiment tracking: MLflow (SQLite backend in the repo) records all {n_cfg} grid configurations with parameters, "
     "CV metrics and timings, plus a final run with test metrics. CSV exports sit alongside for readers without "
     "MLflow.",
     "Reproducibility: pinned dependencies (requirements.txt for the app, requirements-dev.txt for the "
@@ -406,6 +480,11 @@ bullets([
     "category levels, explainer_config.json) instead of pickles and rebuilding the explainers at start-up. "
     "This is deterministic: re-running the 50-case evaluation gave identical numbers, and the app was tested "
     "on both 3.13 and 3.14.",
+    "Order-dependent LIME explanations: LIME's quartile discretiser keeps its own random state, which was not "
+    "reset between explanations, so the same applicant could get slightly different LIME weights depending on "
+    "what had been explained before in the same process. Resolved by resetting all of LIME's random states "
+    "(explainer, ridge base and discretiser) from the fixed seed before every explanation; we verified that "
+    "repeated explanations are now identical.",
     "Version coupling for the model: library versions are pinned exactly in requirements.txt and recorded in "
     "metadata.json.",
     "LIME and HMDA category codes: LIME expects categoricals as 0..k−1 indices, but HMDA uses codes such as "

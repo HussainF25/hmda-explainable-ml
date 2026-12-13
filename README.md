@@ -5,7 +5,7 @@ An end-to-end ML project that predicts whether a US mortgage application is **de
 - **Live app:** `<add Streamlit Community Cloud URL>`
 - **Data:** Home Mortgage Disclosure Act (HMDA) loan-level data, 2024, Oregon. Only originated (`action_taken = 1`) and denied (`action_taken = 3`) applications are used. The data comes from the [CFPB / FFIEC Data Browser](https://ffiec.cfpb.gov/data-browser/) and is US public data.
 - **Task:** binary classification. The target is `P(denied)`, and 18.5% of applications are denials.
-- **Final model:** XGBoost. Test ROC-AUC is 0.873, against 0.803 for the logistic-regression baseline.
+- **Final model:** LightGBM. Test ROC-AUC is 0.870, against 0.800 for the logistic-regression baseline.
 
 ## Results at a glance
 
@@ -13,10 +13,10 @@ An end-to-end ML project that predicts whether a US mortgage application is **de
 |---|---|
 | Rows | 99,895 raw → 86,593 after cleaning → **50,000 stratified sample** (seed 42) → 40,000 train / 10,000 test |
 | Features | **23 useful inputs**: 10 numeric and 13 categorical (see `src/config.py`) |
-| Models compared (5-fold CV ROC-AUC) | Logistic regression 0.800 · Random forest 0.865 · **XGBoost 0.870** · LightGBM 0.869 |
-| Final test set (XGBoost) | ROC-AUC 0.873 · PR-AUC 0.721 · Brier 0.089 · F1 0.631 at the 0.36 threshold chosen on out-of-fold predictions |
-| Gain over the interpretable baseline | ΔAUC = +0.070 (bootstrap 95% CI 0.062–0.079) |
-| Explanations, 50 random test cases | LIME R² mean 0.26 / median 0.24 · SHAP reconstruction error ≤ 2e-7 · top-3 agreement mean 0.47 / median 0.33 · directional agreement 0.97 |
+| Models compared (GridSearchCV, 5-fold CV ROC-AUC) | Logistic regression 0.7964 · Random forest 0.8658 · XGBoost 0.8675 · **LightGBM 0.8683** |
+| Final test set (LightGBM) | ROC-AUC 0.870 · PR-AUC 0.717 · log loss 0.304 · F1 0.639 at the 0.33 threshold chosen on out-of-fold predictions |
+| Gain over the interpretable baseline | ΔAUC = +0.069 (bootstrap 95% CI 0.059–0.078) |
+| Explanations, 50 random test cases | LIME R² mean 0.23 / median 0.19 · SHAP reconstruction error ≤ 2e-08 · top-3 agreement mean 0.65 / median 0.67 · directional agreement 0.98 |
 
 ## Repository layout
 
@@ -25,7 +25,7 @@ app/streamlit_app.py         Web app (loads artifacts only)
 src/config.py                Feature list, exclusions with reasons, code labels, validation ranges
 src/data.py                  Cleaning rules + 50k stratified sample + train/test split
 src/eda.py                   EDA figures and tables, including the leakage audit
-src/train.py                 CV tuning of 4 model families, MLflow logging, test evaluation
+src/train.py                 GridSearchCV tuning of 4 model families, MLflow logging, test evaluation
 src/explain.py               Shared SHAP + LIME engine (used by the app AND the evaluation)
 src/build_explainers.py      Builds and saves the SHAP/LIME explainer artifacts
 src/evaluate_explanations.py 50-case evaluation, representative cases, LIME seed stability
@@ -58,7 +58,7 @@ Every random step uses seed 42: the sample, the split, the CV folds, the searche
 
 ### Experiment records
 
-All 78 tuning configurations are logged to MLflow, with nested runs per model family and a `FINAL_xgboost` run:
+All 38 grid configurations are logged to MLflow, with nested runs per model family and a `FINAL_lightgbm` run:
 
 ```bash
 mlflow ui --backend-store-uri sqlite:///experiments/mlflow.db
@@ -70,8 +70,10 @@ The same results are exported as CSV files: `experiments/cv_results_*.csv`, `mod
 
 - **No leakage.**
   - Cleaning uses fixed domain rules only.
-  - All learned transforms (scaling, one-hot encoding) sit inside sklearn Pipelines and are refitted per CV fold.
-  - The decision threshold is chosen on out-of-fold training predictions.
+  - Baseline one-hot encoding uses `pd.get_dummies`, with the dummy columns fixed from the training set and the test set reindexed to them.
+  - Scaling (`StandardScaler`) sits inside an sklearn Pipeline and is refitted per CV fold.
+  - Hyperparameters are tuned with `GridSearchCV` (5-fold stratified CV, ROC-AUC, seed 42) over `n_estimators`, `max_depth` and `learning_rate` (C for the baseline). No class weights are used.
+  - The decision threshold is chosen on out-of-fold training predictions from a manual `StratifiedKFold` loop.
   - The test set is used once.
 - **Leaky columns removed.** The audit is in `experiments/leakage_audit.csv`.
   - Interest rate, rate spread and loan costs are missing for 100% of denials.

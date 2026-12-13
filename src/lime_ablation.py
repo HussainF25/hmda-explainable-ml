@@ -8,6 +8,7 @@ Run:  python -m src.lime_ablation
 import numpy as np
 import pandas as pd
 from lime.lime_tabular import LimeTabularExplainer
+from sklearn.utils import check_random_state
 
 from . import config as C
 from .explain import ExplanationEngine, agreement, to_lime_space
@@ -34,6 +35,10 @@ if __name__ == "__main__":
         for idx in ev.test_index:
             x = test.loc[[idx], C.FEATURES]
             e = eng.explain(x)  # SHAP values (unchanged)
+            rs = check_random_state(C.RANDOM_STATE)  # same per-explanation seeding as the app
+            lx.random_state = rs; lx.base.random_state = rs
+            if getattr(lx, "discretizer", None) is not None:
+                lx.discretizer.random_state = rs
             exp = lx.explain_instance(to_lime_space(x, eng.levels)[0], eng._lime_predict_fn, labels=(1,),
                                       num_features=len(C.FEATURES), num_samples=5000)
             w = dict(exp.as_map()[1])

@@ -3,19 +3,19 @@
     "test_index": 4640,
     "y_true": 1,
     "figure": "case1_high_fidelity_agreement.png",
-    "p_denied": 0.9520779848098755,
-    "lime_r2": 0.5464280873267193,
-    "lime_surrogate_pred": 0.6434073891932717,
-    "lime_abs_pred_gap": 0.3086705956166038,
-    "shap_base": 0.2131131210523712,
-    "shap_recon": 0.9520779673342622,
-    "shap_abs_error": 1.7475613289796854e-08,
+    "p_denied": 0.9615041650115453,
+    "lime_r2": 0.5634012875160068,
+    "lime_surrogate_pred": 0.757108373446125,
+    "lime_abs_pred_gap": 0.20439579156542032,
+    "shap_base": 0.2123110321385522,
+    "shap_recon": 0.9615041626948417,
+    "shap_abs_error": 2.3167036067306412e-09,
     "top3_agreement": 0.6666666666666666,
     "n_shared_top3": 2.0,
     "directional_agreement": 1.0,
-    "rank_corr_abs_importance": 0.31719367588932806,
-    "top3_shap": "debt_to_income_ratio|income|loan_to_value_ratio",
-    "top3_lime": "loan_to_value_ratio|debt_to_income_ratio|loan_purpose",
+    "rank_corr_abs_importance": 0.29545454545454547,
+    "top3_shap": "debt_to_income_ratio|loan_to_value_ratio|income",
+    "top3_lime": "debt_to_income_ratio|loan_to_value_ratio|loan_purpose",
     "features": {
       "loan_amount": 305000.0,
       "income": 30.0,
@@ -44,38 +44,38 @@
     "top_features": [
       {
         "feature": "debt_to_income_ratio",
-        "shap": 0.6407,
-        "lime": 0.234,
+        "shap": 0.6625,
+        "lime": 0.3747,
         "lime_rule": "debt_to_income_ratio > 48.00"
       },
       {
-        "feature": "income",
-        "shap": 0.1063,
-        "lime": 0.0581,
-        "lime_rule": "income <= 81.00"
-      },
-      {
         "feature": "loan_to_value_ratio",
-        "shap": 0.0952,
-        "lime": 0.24,
+        "shap": 0.0897,
+        "lime": 0.2289,
         "lime_rule": "loan_to_value_ratio > 89.86"
       },
       {
+        "feature": "income",
+        "shap": 0.0855,
+        "lime": 0.0548,
+        "lime_rule": "income <= 81.00"
+      },
+      {
         "feature": "loan_purpose",
-        "shap": -0.0773,
-        "lime": -0.189,
+        "shap": -0.0666,
+        "lime": -0.1886,
         "lime_rule": "loan_purpose=Home purchase"
       },
       {
         "feature": "tract_median_age_of_housing_units",
-        "shap": -0.0404,
-        "lime": -0.0221,
+        "shap": -0.0522,
+        "lime": -0.0149,
         "lime_rule": "tract_median_age_of_housing_units > 46.00"
       },
       {
         "feature": "submission_of_application",
-        "shap": 0.0316,
-        "lime": 0.0312,
+        "shap": 0.0355,
+        "lime": 0.026,
         "lime_rule": "submission_of_application=Through a broker / other"
       }
     ]
@@ -84,19 +84,19 @@
     "test_index": 9317,
     "y_true": 0,
     "figure": "case2_low_fidelity.png",
-    "p_denied": 0.10477887094020844,
-    "lime_r2": 0.10171359647281764,
-    "lime_surrogate_pred": 0.2670440358078154,
-    "lime_abs_pred_gap": 0.16226516486760695,
-    "shap_base": 0.2131131210523712,
-    "shap_recon": 0.10477893520057634,
-    "shap_abs_error": 6.42603679018583e-08,
-    "top3_agreement": 0.0,
-    "n_shared_top3": 0.0,
-    "directional_agreement": NaN,
-    "rank_corr_abs_importance": 0.025691699604743084,
+    "p_denied": 0.11110999771637341,
+    "lime_r2": 0.06528078928694292,
+    "lime_surrogate_pred": 0.24655143202661922,
+    "lime_abs_pred_gap": 0.1354414343102458,
+    "shap_base": 0.2123110321385522,
+    "shap_recon": 0.11111000169049826,
+    "shap_abs_error": 3.974124848649119e-09,
+    "top3_agreement": 0.3333333333333333,
+    "n_shared_top3": 1.0,
+    "directional_agreement": 1.0,
+    "rank_corr_abs_importance": 0.10474308300395258,
     "top3_shap": "debt_to_income_ratio|loan_to_value_ratio|loan_purpose",
-    "top3_lime": "occupancy_type|open_end_line_of_credit|business_or_commercial_purpose",
+    "top3_lime": "debt_to_income_ratio|occupancy_type|construction_method",
     "features": {
       "loan_amount": 685000.0,
       "income": 228.0,
@@ -125,70 +125,70 @@
     "top_features": [
       {
         "feature": "debt_to_income_ratio",
-        "shap": -0.1086,
-        "lime": -0.0839,
+        "shap": -0.1102,
+        "lime": -0.118,
         "lime_rule": "33.00 < debt_to_income_ratio <= 41.00"
       },
       {
         "feature": "loan_to_value_ratio",
-        "shap": -0.0349,
-        "lime": -0.0284,
+        "shap": -0.0238,
+        "lime": -0.0185,
         "lime_rule": "75.00 < loan_to_value_ratio <= 89.86"
       },
       {
         "feature": "loan_purpose",
-        "shap": 0.0186,
-        "lime": 0.0605,
+        "shap": 0.0202,
+        "lime": 0.049,
         "lime_rule": "loan_purpose=Refinance"
       },
       {
         "feature": "has_coapplicant",
-        "shap": 0.0173,
-        "lime": 0.0448,
+        "shap": 0.0178,
+        "lime": 0.0334,
         "lime_rule": "has_coapplicant=No"
       },
       {
         "feature": "loan_amount",
-        "shap": 0.0125,
-        "lime": 0.0234,
+        "shap": 0.0124,
+        "lime": 0.0276,
         "lime_rule": "loan_amount > 425000.00"
       },
       {
         "feature": "tract_to_msa_income_percentage",
-        "shap": 0.0081,
-        "lime": -0.0163,
+        "shap": 0.0102,
+        "lime": -0.0198,
         "lime_rule": "87.00 < tract_to_msa_income_percentage <= 102.00"
       }
     ]
   },
   "lime_shap_disagreement": {
-    "test_index": 321,
+    "test_index": 1963,
     "y_true": 0,
     "figure": "case3_disagreement.png",
-    "p_denied": 0.038404662162065506,
-    "lime_r2": 0.1030797947844051,
-    "lime_surrogate_pred": 0.29975303082639077,
-    "lime_abs_pred_gap": 0.26134836866432526,
-    "shap_base": 0.2131131210523712,
-    "shap_recon": 0.03840468304966976,
-    "shap_abs_error": 2.0887604257335823e-08,
-    "top3_agreement": 0.0,
-    "n_shared_top3": 0.0,
-    "directional_agreement": NaN,
-    "rank_corr_abs_importance": 0.07015810276679843,
-    "top3_shap": "debt_to_income_ratio|loan_term|loan_to_value_ratio",
-    "top3_lime": "construction_method|occupancy_type|open_end_line_of_credit",
+    "p_denied": 0.1720304141760133,
+    "lime_r2": 0.3426828846665807,
+    "lime_surrogate_pred": 0.6547308776545907,
+    "lime_abs_pred_gap": 0.4827004634785774,
+    "shap_base": 0.2123110321385522,
+    "shap_recon": 0.17203041244257167,
+    "shap_abs_error": 1.7334416402281505e-09,
+    "top3_agreement": 0.3333333333333333,
+    "n_shared_top3": 1.0,
+    "directional_agreement": 1.0,
+    "rank_corr_abs_importance": -0.08300395256916995,
+    "top3_shap": "debt_to_income_ratio|loan_to_value_ratio|open_end_line_of_credit",
+    "top3_lime": "debt_to_income_ratio|occupancy_type|loan_purpose",
     "features": {
-      "loan_amount": 305000.0,
-      "income": 273.0,
-      "property_value": 635000.0,
-      "loan_to_value_ratio": 76.1,
-      "debt_to_income_ratio": 25.0,
-      "loan_term": 300.0,
-      "applicant_age": 70.0,
-      "tract_to_msa_income_percentage": 115.0,
-      "ffiec_msa_md_median_family_income": 91300.0,
-      "tract_median_age_of_housing_units": 37.0,
+      "loan_amount": 85000.0,
+      "income": 108.0,
+      "property_value": 465000.0,
+      "loan_to_value_ratio": 79.998,
+      "debt_to_income_ratio": 55.0,
+      "loan_term": 360.0,
+      "applicant_age": 30.0,
+      "tract_to_msa_income_percentage": 98.0,
+      "ffiec_msa_md_median_family_income": 116900.0,
+      "tract_median_age_of_housing_units": 20.0,
       "loan_type": 1.0,
       "loan_purpose": 2.0,
       "lien_status": 2.0,
@@ -206,39 +206,39 @@
     "top_features": [
       {
         "feature": "debt_to_income_ratio",
-        "shap": -0.0801,
-        "lime": -0.0605,
-        "lime_rule": "debt_to_income_ratio <= 33.00"
-      },
-      {
-        "feature": "loan_term",
-        "shap": -0.0329,
-        "lime": 0.0115,
-        "lime_rule": "loan_term <= 360.00"
+        "shap": 0.1082,
+        "lime": 0.3719,
+        "lime_rule": "debt_to_income_ratio > 48.00"
       },
       {
         "feature": "loan_to_value_ratio",
-        "shap": -0.0261,
-        "lime": -0.0358,
+        "shap": -0.062,
+        "lime": -0.0333,
         "lime_rule": "75.00 < loan_to_value_ratio <= 89.86"
       },
       {
-        "feature": "has_coapplicant",
-        "shap": -0.0145,
-        "lime": -0.0422,
-        "lime_rule": "has_coapplicant=Yes"
-      },
-      {
-        "feature": "property_value",
-        "shap": -0.0139,
-        "lime": -0.0287,
-        "lime_rule": "505000.00 < property_value <= 665000.00"
-      },
-      {
         "feature": "open_end_line_of_credit",
-        "shap": 0.0125,
-        "lime": 0.0953,
+        "shap": -0.0228,
+        "lime": 0.0665,
         "lime_rule": "open_end_line_of_credit=Yes (HELOC)"
+      },
+      {
+        "feature": "ffiec_msa_md_median_family_income",
+        "shap": -0.0174,
+        "lime": 0.0008,
+        "lime_rule": "100300.00 < ffiec_msa_md_median_family_income <= 116900.00"
+      },
+      {
+        "feature": "income",
+        "shap": -0.0167,
+        "lime": -0.0211,
+        "lime_rule": "81.00 < income <= 117.50"
+      },
+      {
+        "feature": "lien_status",
+        "shap": 0.0155,
+        "lime": 0.0514,
+        "lime_rule": "lien_status=Subordinate lien"
       }
     ]
   }

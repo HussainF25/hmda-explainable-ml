@@ -154,9 +154,14 @@ class ExplanationEngine:
         return self.model.predict_proba(from_lime_space(Z, self.levels))
 
     def _set_lime_seed(self, seed: int):
+        # Reset every random state LIME uses (explainer, ridge base, and the discretiser that
+        # samples values inside quartile bins), so an explanation depends only on (x, seed) and
+        # not on how many explanations were computed before it in the same process.
         rs = check_random_state(seed)
         self.lime.random_state = rs
         self.lime.base.random_state = rs
+        if getattr(self.lime, "discretizer", None) is not None:
+            self.lime.discretizer.random_state = rs
 
     def explain(self, x: pd.DataFrame, seed: int = C.RANDOM_STATE, num_samples: int = LIME_SAMPLES) -> Explanation:
         x = x[C.FEATURES].iloc[[0]].copy()

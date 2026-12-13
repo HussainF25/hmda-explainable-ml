@@ -75,7 +75,7 @@ def main():
     print(summ.round(4)); print(agree_dist)
 
     # ---- representative cases
-    cand1 = ev[ev.top3_agreement >= 2 / 3].sort_values(["top3_agreement", "lime_r2"], ascending=False)
+    cand1 = ev[ev.top3_agreement >= 2 / 3].sort_values("lime_r2", ascending=False)  # best fit among strong agreement
     case1 = cand1.iloc[0] if len(cand1) else ev.sort_values("lime_r2").iloc[-1]
     case2 = ev.sort_values("lime_r2").iloc[0]
     rest = ev[~ev.test_index.isin([case1.test_index, case2.test_index])]
