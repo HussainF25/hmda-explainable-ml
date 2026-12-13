@@ -1,0 +1,10 @@
+issue,rows
+Rows with any 'Exempt' value (partially exempt lenders),553
+Income missing,3902
+Income zero or negative,1453
+Combined LTV missing / not numeric,6216
+Combined LTV above 150%,82
+Property value missing / not numeric,2894
+Debt-to-income missing,5685
+Applicant age not reported (8888),1059
+Dwellings with 5 or more units,373

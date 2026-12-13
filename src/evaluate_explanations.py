@@ -1,8 +1,15 @@
 """Evaluate the LIME + SHAP pipeline on 50 random held-out test observations.
 
 Outputs (experiments/ and reports/figures/):
-* explanations_eval_50.csv        one row per observation
-* explanations_summary.csv        mean / median / std / min / max of each diagnostic
+* explanations_eval_50.csv        one row per observation (column in_first_30 marks the 30-case subset)
+* explanations_summary.csv        mean / median / std / min / max of each diagnostic (all 50)
+* explanations_summary_30.csv     the same for the first 30 of the random sample (brief, section 3)
+
+The brief asks for 30 observations in its evaluation section and mentions 50 in
+its report section. We explain 50 random test rows; because the sample order is
+itself random, the first 30 of them are a random sample of 30. Summary
+statistics are reported for both; the representative cases, the distribution
+figure and the seed-stability observation are taken from the 30.
 * representative_cases.json       the three cases discussed in the report
 * seed_stability.csv / .json      LIME with 5 random seeds on one observation
 * figures: distributions, case comparisons, seed stability, global SHAP
@@ -25,6 +32,7 @@ from . import config as C
 from .explain import ExplanationEngine
 
 N_EVAL = 50
+N_MAIN = 30
 SEEDS = [0, 1, 2, 3, 4]
 BLUE, ORANGE = "#2b6cb0", "#dd6b20"
 
@@ -65,12 +73,15 @@ def main():
         })
         print(f"{i+1:2d}/{N_EVAL} p={e.p_denied:.3f} R2={e.lime_r2:.3f} err={e.shap_abs_error:.1e} agree={e.top3_agreement:.2f}")
     ev = pd.DataFrame(rows)
+    ev["in_first_30"] = np.arange(len(ev)) < N_MAIN
     ev.to_csv(C.EXPERIMENTS / "explanations_eval_50.csv", index=False)
+    ev50, ev = ev, ev[ev.in_first_30].copy()   # analyses below use the 30-case subset
 
     metrics = ["lime_r2", "lime_abs_pred_gap", "shap_abs_error", "top3_agreement",
                "directional_agreement", "rank_corr_abs_importance"]
+    ev50[metrics].agg(["count", "mean", "median", "std", "min", "max"]).T.to_csv(C.EXPERIMENTS / "explanations_summary.csv")
     summ = ev[metrics].agg(["count", "mean", "median", "std", "min", "max"]).T
-    summ.to_csv(C.EXPERIMENTS / "explanations_summary.csv")
+    summ.to_csv(C.EXPERIMENTS / "explanations_summary_30.csv")
     agree_dist = ev.n_shared_top3.value_counts().sort_index()
     print(summ.round(4)); print(agree_dist)
 

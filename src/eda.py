@@ -46,6 +46,24 @@ def leakage_audit(raw: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def anomalies(raw: pd.DataFrame) -> pd.DataFrame:
+    """Counts of missing, exempt and implausible values in the raw extract."""
+    num = lambda c: pd.to_numeric(raw[c], errors="coerce")
+    ltv, pv, inc = num("loan_to_value_ratio"), num("property_value"), raw["income"]
+    rows = [
+        ("Rows with any 'Exempt' value (partially exempt lenders)", int(raw.astype(str).isin(["Exempt"]).any(axis=1).sum())),
+        ("Income missing", int(inc.isna().sum())),
+        ("Income zero or negative", int((inc <= 0).sum())),
+        ("Combined LTV missing / not numeric", int(ltv.isna().sum())),
+        ("Combined LTV above 150%", int((ltv > 150).sum())),
+        ("Property value missing / not numeric", int(pv.isna().sum())),
+        ("Debt-to-income missing", int(raw["debt_to_income_ratio"].isna().sum())),
+        ("Applicant age not reported (8888)", int((raw["applicant_age"].astype(str) == "8888").sum())),
+        ("Dwellings with 5 or more units", int((~raw["total_units"].astype(str).isin(["1", "2", "3", "4"])).sum())),
+    ]
+    return pd.DataFrame(rows, columns=["issue", "rows"])
+
+
 def main():
     raw = load_raw()
     df, log = load_modelling_table(return_log=True)
@@ -54,6 +72,7 @@ def main():
 
     audit = leakage_audit(raw)
     audit.to_csv(C.EXPERIMENTS / "leakage_audit.csv", index=False)
+    anomalies(raw).to_csv(C.EXPERIMENTS / "eda_anomalies.csv", index=False)
 
     # 1. Class balance
     fig, ax = plt.subplots(figsize=(4.5, 3.2))
